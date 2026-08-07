@@ -148,6 +148,18 @@ Non-obvious and worth documenting for other self-hosters:
   as White Pages regardless of which toggle enabled it - Yellow Pages
   behavior (if it differs at the protocol level, e.g. a category filter)
   is untested.
+- **HTTP Basic Auth does not work on this model (tested, confirmed
+  broken 2026-08-07):** the "additional provider" slot has no
+  username/password fields at all on the C530 IP (other Gigaset models'
+  manuals document them, per this project's own README credits/research
+  - this device just doesn't have them). Enabling
+  `PHONEBOOK_DIRECTORY_BASIC_AUTH_USER`/`_PASSWORD` on the server was
+  tested against a real C530 IP and broke the directory outright: the
+  base never sends any `Authorization` header, so every request gets
+  rejected. **Do not enable Basic Auth if you own a C530 IP** - leave
+  those two env vars unset. Unknown whether other Gigaset models (the
+  ones whose manuals do show those fields) actually work; if you test
+  one, please update this note.
 
 ## Still unconfirmed
 

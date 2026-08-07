@@ -35,7 +35,7 @@ directory endpoint is at `/directory`.
 | `PHONEBOOK_LISTEN_ADDR` | no | `:8080` | HTTP listen address. |
 | `PHONEBOOK_DB_PATH` | no | `/data/phonebook.db` | SQLite database path. |
 | `PHONEBOOK_DIRECTORY_PATH` | no | `/directory` | Path the phone-facing endpoint is mounted at. |
-| `PHONEBOOK_DIRECTORY_BASIC_AUTH_USER` / `_PASSWORD` | no, but paired | - | Optional HTTP Basic Auth for the phone-facing endpoint. Off by default - a Gigaset base station lives on the same household LAN this app does, so there's little to gain from requiring it for the common case. **Set both if you ever reverse-proxy this endpoint beyond that LAN.** Setting only one fails the app at startup. |
+| `PHONEBOOK_DIRECTORY_BASIC_AUTH_USER` / `_PASSWORD` | no, but paired | - | Optional HTTP Basic Auth for the phone-facing endpoint. **Off by default, and it should stay off if you own a Gigaset C530 IP: tested against a real one and confirmed broken** - the base has no username/password fields for its "additional provider" directory and never sends an `Authorization` header, so enabling this just makes every real request fail. See [`docs/protocol-notes.md`](docs/protocol-notes.md). Might work on other Gigaset models (untested); setting only one of the two vars fails the app at startup either way. |
 
 ## Deploying with Docker
 
@@ -56,8 +56,8 @@ note above.
    "additional provider" settings (on the C530 IP: under the same
    section as the White Pages / Yellow Pages toggles).
 2. Set the **Server address** to `http://<this-server>:8080/directory`
-   (adjust host/port; include Basic Auth credentials in the URL if you
-   configured them, e.g. `http://user:pass@host:8080/directory`).
+   (adjust host/port). Leave Basic Auth disabled on the server if you
+   own a C530 IP - see the config table above.
 3. **Enable at least one of White Pages / Yellow Pages** - on this
    model, the custom provider doesn't get its own menu entry and is
    simply unreachable from the handset if both are disabled, even
