@@ -1,0 +1,19 @@
+{{define "layout"}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{block "title" .}}gigaset-directory{{end}}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+{{template "content" .}}
+</main>
+<footer class="site-footer">
+  <p>gigaset-directory is MIT licensed. <a href="https://github.com/swenske/gigaset-directory">Source on GitHub</a>.</p>
+</footer>
+</body>
+</html>
+{{end}}

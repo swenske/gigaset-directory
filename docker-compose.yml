@@ -1,0 +1,16 @@
+services:
+  gigaset-directory:
+    build: .
+    container_name: gigaset-directory
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      PHONEBOOK_ADMIN_PASSWORD: ${PHONEBOOK_ADMIN_PASSWORD}
+      PHONEBOOK_LISTEN_ADDR: ":8080"
+      PHONEBOOK_DB_PATH: "/data/phonebook.db"
+      PHONEBOOK_DIRECTORY_PATH: ${PHONEBOOK_DIRECTORY_PATH:-/directory}
+      PHONEBOOK_DIRECTORY_BASIC_AUTH_USER: ${PHONEBOOK_DIRECTORY_BASIC_AUTH_USER:-}
+      PHONEBOOK_DIRECTORY_BASIC_AUTH_PASSWORD: ${PHONEBOOK_DIRECTORY_BASIC_AUTH_PASSWORD:-}

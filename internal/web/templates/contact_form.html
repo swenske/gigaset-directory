@@ -1,0 +1,59 @@
+{{define "title"}}{{if .Editing}}Edit{{else}}Add{{end}} contact - gigaset-directory{{end}}
+{{define "content"}}
+<section class="page-header">
+  <h1>{{if .Editing}}Edit contact{{else}}Add contact{{end}}</h1>
+  <a href="/admin" class="btn btn-link">Back to contacts</a>
+</section>
+
+{{if .FormErr}}<p class="error">{{.FormErr}}</p>{{end}}
+
+<form method="post" action="{{if .Editing}}/admin/contacts/{{.Contact.ID}}/edit{{else}}/admin/contacts/new{{end}}" class="contact-form">
+  <div class="field-row">
+    <div class="field">
+      <label for="first_name">First name</label>
+      <input type="text" id="first_name" name="first_name" value="{{.Contact.FirstName}}">
+    </div>
+    <div class="field">
+      <label for="last_name">Last name</label>
+      <input type="text" id="last_name" name="last_name" value="{{.Contact.LastName}}">
+    </div>
+  </div>
+
+  <fieldset id="numbers-fieldset">
+    <legend>Phone numbers</legend>
+    <div id="number-rows">
+      {{range .Contact.Numbers}}
+      <div class="number-row">
+        <select name="number_type">
+          <option value="mobile" {{if eq .Type "mobile"}}selected{{end}}>Mobile</option>
+          <option value="home" {{if eq .Type "home"}}selected{{end}}>Home</option>
+          <option value="work" {{if eq .Type "work"}}selected{{end}}>Work</option>
+          <option value="fax" {{if eq .Type "fax"}}selected{{end}}>Fax</option>
+        </select>
+        <input type="tel" name="number_value" value="{{.Value}}" placeholder="Phone number">
+      </div>
+      {{end}}
+    </div>
+    <button type="button" id="add-number-row" class="btn btn-link">+ Add another number</button>
+  </fieldset>
+
+  <template id="number-row-template">
+    <div class="number-row">
+      <select name="number_type">
+        <option value="mobile" selected>Mobile</option>
+        <option value="home">Home</option>
+        <option value="work">Work</option>
+        <option value="fax">Fax</option>
+      </select>
+      <input type="tel" name="number_value" placeholder="Phone number">
+    </div>
+  </template>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">Save</button>
+    <a href="/admin" class="btn btn-link">Cancel</a>
+  </div>
+</form>
+
+<script src="/static/contact_form.js"></script>
+{{end}}

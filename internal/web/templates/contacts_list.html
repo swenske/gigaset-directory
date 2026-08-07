@@ -1,0 +1,44 @@
+{{define "title"}}Contacts - gigaset-directory{{end}}
+{{define "content"}}
+<section class="page-header">
+  <h1>Contacts</h1>
+  <form class="logout-form" method="post" action="/admin/logout">
+    <button type="submit" class="btn btn-link">Log out</button>
+  </form>
+</section>
+
+<section class="toolbar">
+  <form method="get" action="/admin" class="search-form">
+    <input type="search" name="q" placeholder="Search by name..." value="{{.Query}}">
+    <button type="submit" class="btn">Search</button>
+    {{if .Query}}<a href="/admin" class="btn btn-link">Clear</a>{{end}}
+  </form>
+  <a href="/admin/contacts/new" class="btn btn-primary">Add contact</a>
+</section>
+
+{{if not .Contacts}}
+  <p class="empty-state">
+    {{if .Query}}No contacts match "{{.Query}}".{{else}}No contacts yet.{{end}}
+  </p>
+{{else}}
+<table class="contacts-table">
+  <thead>
+    <tr><th>Name</th><th>Numbers</th><th></th></tr>
+  </thead>
+  <tbody>
+    {{range .Contacts}}
+    <tr>
+      <td>{{.LastName}} {{.FirstName}}</td>
+      <td>
+        {{range .Numbers}}<span class="number-pill"><span class="number-type">{{.Type}}</span> {{.Value}}</span>{{end}}
+      </td>
+      <td class="row-actions">
+        <a href="/admin/contacts/{{.ID}}/edit">Edit</a>
+        <a href="/admin/contacts/{{.ID}}/delete" class="danger">Delete</a>
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+{{end}}
+{{end}}

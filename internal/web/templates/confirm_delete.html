@@ -1,0 +1,13 @@
+{{define "title"}}Delete contact - gigaset-directory{{end}}
+{{define "content"}}
+<section class="page-header">
+  <h1>Delete contact?</h1>
+</section>
+
+<p>Are you sure you want to delete <strong>{{.Contact.LastName}} {{.Contact.FirstName}}</strong>? This cannot be undone.</p>
+
+<form method="post" action="/admin/contacts/{{.Contact.ID}}/delete" class="confirm-form">
+  <button type="submit" class="btn btn-danger">Delete</button>
+  <a href="/admin" class="btn btn-link">Cancel</a>
+</form>
+{{end}}

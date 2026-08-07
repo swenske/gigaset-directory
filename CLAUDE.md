@@ -1,0 +1,169 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+`gigaset-directory` is a self-hosted online phonebook for Gigaset DECT
+base stations: the phone-facing XML directory endpoint a Gigaset base
+queries (contact browse, name search, reverse caller-ID lookup on
+incoming calls), and an authenticated single-admin web UI for managing
+contacts. Standalone Go project, single binary, SQLite via
+`modernc.org/sqlite` (no cgo).
+
+## The protocol is reverse-engineered, not spec-derived — read this first
+
+The official Gigaset online-directory protocol spec is a PDF gated
+behind a Gigaset SSO login that could not be reached during development.
+Everything `internal/directory` implements comes from reading three
+third-party open-source implementations of the same/sibling protocol,
+cross-checked against real traffic captured from an actual Gigaset C530
+IP base station. **[`docs/protocol-notes.md`](docs/protocol-notes.md) is
+the source of truth** for what's confirmed on real hardware vs. still a
+working hypothesis - read it before changing anything in
+`internal/directory`, and update it (with a source: prior art, or a new
+real capture) if you learn something it doesn't already say. Known open
+questions living there right now: how a second number of the same type
+on one contact should be represented, and whether `<entry>` needs an
+`id` attribute other than what this app already emits by convention.
+
+## Commands
+
+```sh
+go build -o gigaset-directory .   # build the binary
+go vet ./...
+gofmt -l .                         # must be empty; gofmt -w . to fix
+go test ./...
+PHONEBOOK_ADMIN_PASSWORD=changeme ./gigaset-directory   # run locally, listens on :8080
+```
+
+Docker (see README.md for the full first-time setup, including the
+`data/` bind-mount ownership step):
+
+```sh
+docker compose up -d --build
+docker compose ps                 # expect "healthy"
+docker compose logs -f gigaset-directory
+```
+
+**Any change to a `.go` file, `internal/web/templates/*.html`, or
+`internal/web/static/*`** requires `--build`, not just `up -d` or a
+restart - see "go:embed means no hot-reload" below.
+
+## Architecture
+
+### Package boundaries are narrow interfaces, not concrete types
+
+`internal/store`, `internal/auth`, `internal/web`, and
+`internal/directory` never import each other's concrete types where a
+one- or few-method interface will do - e.g. `web.ContactSource`,
+`web.ContactFormSource`, `directory.ContactSource` are each sized to
+exactly what that file calls on `*store.Store`, not the whole thing.
+`internal/web/login.go` similarly defines its own tiny `sessionChecker`
+interface rather than importing `internal/auth` for one method -
+`routes.go` is the file that wires concrete types (`*auth.Authenticator`,
+`*store.Store`) together via `web.Deps`. `main.go` does the equivalent
+at the top level, wiring `*store.Store` into all three consumers plus
+`*auth.Authenticator` into `web.Deps`, and building the optional
+Basic-Auth-wrapped `directory.Handler`. When adding a new cross-package
+dependency, define the interface at the consumer, sized to exactly what
+that consumer calls.
+
+### Two independent auth mechanisms - don't conflate them
+
+`internal/auth` (session cookie, PBKDF2 password) protects the *admin
+UI* only. `internal/directory/basicauth.go` (HTTP Basic Auth,
+constant-time compare, off by default) optionally protects the
+*phone-facing endpoint* only, and intentionally does not import
+`internal/auth` - they're different credential spaces protecting
+different things for different reasons (a human admin vs. a base
+station on the same LAN). `main.go`'s `run()` is where both get wired
+in; it fails fast at startup if only one of
+`PHONEBOOK_DIRECTORY_BASIC_AUTH_USER`/`_PASSWORD` is set, since a
+half-configured pair is never intentional.
+
+### go:embed means no hot-reload
+
+`internal/web/templates.go` (`//go:embed templates/*.html`) and
+`internal/web/static.go` (`//go:embed static`) compile every template
+and static asset **into the binary**. There is no filesystem read at
+runtime for any of them - every deploy is `docker compose up -d
+--build`, never a bind-mount-and-restart.
+
+Templates are parsed **per-page**, not all together (`templates.go`'s
+`pages` map): every page file defines a block named `"content"`, and
+parsing all of them into one `*template.Template` would let the
+last-parsed page's `"content"` silently win for every page.
+`layout.html` defines the outer `"layout"` template (and a `"title"`
+block pages can override); `render(w, pageName, data)` always executes
+`"layout"` on that page's own parsed set.
+
+### Auth: one admin account, hashed once at boot, never persisted
+
+`internal/auth/secrethash.go` is a verbatim port of gotochanger-www's
+own `internal/auth/secrethash.go` (itself from `gotochanger`'s
+`internal/secrethash`): PBKDF2-HMAC-SHA256, RFC 8018, 600k iterations,
+16-byte salt, stdlib-only. Kept as an intentional duplication rather
+than a shared dependency - there's no shared module between this
+project and either of those. `auth.NewAuthenticator` hashes
+`PHONEBOOK_ADMIN_PASSWORD` exactly once at process startup and holds
+only the hash in memory - never written to disk, so changing the
+password means restarting with a new `.env` value, not an admin UI
+action (there is no user-management UI at all, by design - one account,
+one env var).
+
+Sessions (`internal/auth/session.go`) are an in-memory
+`map[string]time.Time`, lost on every restart. Cookie name
+`gigaset_directory_session`, `SameSite=Strict` (the CSRF defense - no
+separate token system), `Secure` set from `X-Forwarded-Proto: https`
+since this app never terminates TLS itself.
+
+### Directory query dispatch has no explicit "mode" field
+
+`internal/directory/handler.go` decides reverse-lookup vs. search vs.
+browse purely from which query params are filled vs. `*` (the
+protocol's wildcard for "unused") - there's no reliable `command`/`type`
+value to switch on instead (both are constant across all three request
+kinds in every real capture so far). `hm` filled → reverse lookup;
+else `ln` filled → search (its trailing `*` is a prefix-match signal
+from the handset, stripped before being passed to
+`store.SearchContacts`, which does a substring match - a harmless
+superset, not an exact translation of "starts with"); else → full
+browse. If you add a new query param the base station turns out to
+send, extend this dispatch, don't add a parallel one.
+
+### Store: SQLite, one connection, digits-only number matching
+
+`internal/store/store.go`'s `Store.Open` pins `db.SetMaxOpenConns(1)`
+and applies WAL/busy_timeout/foreign_keys pragmas - expected load is a
+handful of admin edits plus occasional directory lookups, so serializing
+all access sidesteps concurrent-access tuning entirely. **A query
+function must fully drain/close its own `*sql.Rows` before this `Store`
+makes another call on the same goroutine** (e.g. `queryContacts` calling
+`numbersFor` per row, or `FindByNumber` calling `GetContact` on a match)
+- with `MaxOpenConns(1)`, an unclosed cursor holding the only connection
+while a nested query tries to acquire it is a real, previously-hit
+deadlock, not a hypothetical one. `rows.Close()` is called explicitly
+before any such nested call, not left to the deferred close.
+
+`store.FindByNumber` compares digits-only, either-is-a-suffix-of-the-other
+- it deliberately does **not** resolve a French national/international
+pair like `0614360316` vs `+33614360316` (that's a leading-0-replaced-
+by-country-code substitution, not a suffix relationship); see the
+function's own doc comment before "fixing" this without a real
+E.164-normalization library.
+
+## Layout
+
+- `internal/store` - SQLite schema/queries: contact CRUD, name search,
+  reverse number lookup.
+- `internal/auth` - the single admin account: password hashing,
+  sessions, login/logout.
+- `internal/web` - the admin UI: contact list/add/edit/delete, login -
+  templates and static assets, all `go:embed`-ed into the binary.
+- `internal/directory` - the phone-facing protocol handler: query
+  dispatch, XML encoding (`xml.go`), optional Basic Auth
+  (`basicauth.go`).
+- `internal/ratelimit` - the per-IP token-bucket rate limiter, shared by
+  `internal/auth`'s login endpoint (and available to
+  `internal/directory` if it ever needs one).

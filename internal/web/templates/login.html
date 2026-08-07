@@ -1,0 +1,12 @@
+{{define "title"}}Admin Login - gigaset-directory{{end}}
+{{define "content"}}
+<section class="login-card">
+  <h1>gigaset-directory</h1>
+  {{if .Error}}<p class="error">Incorrect password, or too many attempts — try again in a few minutes.</p>{{end}}
+  <form method="post" action="/admin/login">
+    <label for="password">Password</label>
+    <input type="password" id="password" name="password" required autofocus>
+    <button type="submit" class="btn btn-primary">Log in</button>
+  </form>
+</section>
+{{end}}
