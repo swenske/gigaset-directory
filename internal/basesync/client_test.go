@@ -162,6 +162,36 @@ func TestLoginSuccess(t *testing.T) {
 	}
 }
 
+func TestLoginSucceedsOnRepeatLoginWithExistingValidCookie(t *testing.T) {
+	// Live production evidence, 2026-08-12: a re-login while the
+	// Client's own jar already holds a valid session cookie gets 302
+	// (not 303) to home.html - same success shape, different code.
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /login.html", func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatalf("fake base: parse login form: %v", err)
+		}
+		if c, err := r.Cookie("key"); err == nil && c.Value == "already-logged-in" {
+			w.Header().Set("Location", "/home.html")
+			w.WriteHeader(http.StatusFound) // 302, not 303 - the repeat-login shape
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: "key", Value: "already-logged-in", Path: "/"})
+		w.Header().Set("Location", "/home.html")
+		w.WriteHeader(http.StatusSeeOther)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	c := newFastTestClient(srv.URL, "0000")
+	if err := c.Login(context.Background()); err != nil {
+		t.Fatalf("first Login: %v", err)
+	}
+	if err := c.Login(context.Background()); err != nil {
+		t.Fatalf("second Login (with existing cookie, expect 302 path): %v", err)
+	}
+}
+
 func TestLoginWrongPIN(t *testing.T) {
 	srv, _ := newFakeBase(t, "0000")
 	c := newFastTestClient(srv.URL, "9999")

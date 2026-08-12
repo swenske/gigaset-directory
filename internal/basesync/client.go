@@ -143,12 +143,19 @@ func (c *Client) Login(ctx context.Context) error {
 	}
 	defer resp.Body.Close()
 
-	// A successful login is a 303 to home.html with the session cookie
+	// A successful login redirects to home.html with the session cookie
 	// already captured into c.http's jar by the transport - there's no
 	// reliable "var error = 0;" marker to check on this path (unlike the
 	// failure paths below, which re-render login.html itself and do
-	// carry that marker).
-	if resp.StatusCode == http.StatusSeeOther && strings.Contains(resp.Header.Get("Location"), "home.html") {
+	// carry that marker). A fresh login (no valid cookie held yet) was
+	// observed live to use 303; a Client re-POSTing credentials while its
+	// own jar still holds a valid cookie from an earlier login on the
+	// same run was observed live (2026-08-12, in production, a long-lived
+	// Client reused across several "Synchroniser" clicks) to instead get
+	// 302 - same destination, no new Set-Cookie needed since the existing
+	// one's still good. Both are accepted here; the exact code doesn't
+	// matter, only the redirect target.
+	if (resp.StatusCode == http.StatusSeeOther || resp.StatusCode == http.StatusFound) && strings.Contains(resp.Header.Get("Location"), "home.html") {
 		return nil
 	}
 
@@ -159,7 +166,7 @@ func (c *Client) Login(ctx context.Context) error {
 
 	m := errorCodeRe.FindSubmatch(body)
 	if m == nil {
-		return fmt.Errorf("basesync: login response didn't contain the expected status marker (status %d)", resp.StatusCode)
+		return fmt.Errorf("basesync: login response didn't contain the expected status marker (status %d, location %q)", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	code, _ := strconv.Atoi(string(m[1]))
 	switch code {

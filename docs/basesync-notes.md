@@ -124,14 +124,23 @@ correctly bounces to login afterward). `internal/basesync.Client`
 doesn't call it - a sync run just leaves its session cookie live in the
 jar for next time, relying on **the base's own ~10-minute client-side
 idle timeout** (seen in `home.html`'s JS: `setTimeout('...logout.html
-...', 600000)`) to eventually release it if the process sits idle. Two
-sync runs close together reuse the same still-valid cookie rather than
-re-authenticating - this was **not yet verified live** (whether the
-base accepts a fresh `POST /login.html` with correct credentials while
-that same client's own prior cookie is still valid, vs. rejecting it as
-`error = 2` even though it's "your own" session) - flag this as a
-follow-up if a second real "Synchroniser" click ever behaves
-unexpectedly.
+...', 600000)`) to eventually release it if the process sits idle.
+
+**Repeat login with an already-valid cookie succeeds, but via a
+different status code** (confirmed live in production, 2026-08-12, on
+the real deployed instance at `lgstraefik01`, whose `basesync.Client` is
+a single long-lived instance shared across every "Synchroniser" click -
+exactly the "two sync runs close together" case flagged as unverified
+in an earlier version of this doc). A second `POST /login.html` from a
+client whose jar still holds a valid cookie from an earlier login on the
+same run gets `302 Found` → `Location: /home.html` - **not** the `303
+See Other` a fresh, cookie-less login gets, and with no new `Set-Cookie`
+(the existing one's still good). `Client.Login` originally only
+recognized `303`; a real second click hit this and failed with "login
+response didn't contain the expected status marker (status 302)" even
+though the base had, in its own terms, said yes. Fixed by accepting
+either `302` or `303` to `home.html` as success - the exact code doesn't
+matter, only the redirect target.
 
 **Explanation for earlier apparent flakiness during live testing**: several
 back-to-back manual login attempts (via raw `curl`, before the `language`
