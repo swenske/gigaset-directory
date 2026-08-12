@@ -94,10 +94,15 @@ this app implements) - see [`docs/basesync-notes.md`](docs/basesync-notes.md)
 for exactly what's confirmed. The one real risk this used to carry -
 whether an upload *replaces* or *merges with* a handset's existing local
 contacts - is now confirmed by a real on-hardware test: **it merges**.
-Contacts entered directly on a handset are left alone. Also note: only
-one client can be logged into the base's admin interface at a time, so a
-sync can fail if someone else has the base's own web UI open at that
-moment; just retry.
+Contacts entered directly on a handset are left alone.
+
+**Because it merges, deleting a contact in this app and syncing does
+not remove it from any handset** - confirmed live, not a guess. A
+merge-only upload has no way to say "and remove this one"; to remove a
+contact from a handset, delete it directly on that handset. Also note:
+only one client can be logged into the base's admin interface at a
+time, so a sync can fail if someone else has the base's own web UI open
+at that moment; just retry.
 
 ### Manually, via the base station's own page
 
@@ -123,7 +128,10 @@ second phone number of the same type on one contact **in the
 online-directory feed specifically** (the vCard export has no such
 limit - see [`docs/vcard-notes.md`](docs/vcard-notes.md) vs.
 [`docs/protocol-notes.md`](docs/protocol-notes.md)), only tested against
-one Gigaset model/firmware.
+one Gigaset model/firmware. Handset sync is one-directional and
+additive only: it can push new/updated contacts to a handset, but
+**cannot remove one it deleted from the app** - see "Syncing contacts"
+above.
 
 ## Layout
 

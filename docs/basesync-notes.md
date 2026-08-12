@@ -26,13 +26,33 @@ Two sources, two dates - both real, nothing guessed:
 ## Open questions
 
 None remaining that block normal use - see "Confirmed: upload merges,
-does not replace" below for the one that mattered most. Residual,
-lower-stakes unknowns: whether this holds for a much larger contact
-list than the household's ~12-and-growing (untested at scale), and
-whether re-uploading a contact that already exists locally on the
-handset (same name, different number) updates it in place or creates a
-duplicate (not tested either way - the live test below only added a
-brand-new name).
+does not replace" below for the one that mattered most, and "Confirmed:
+deletions don't propagate" for a real, permanent limitation that follows
+directly from it. Residual, lower-stakes unknowns: whether the merge
+behavior holds for a much larger contact list than the household's
+~12-and-growing (untested at scale), and whether re-uploading a contact
+that already exists locally on the handset (same name, different
+number) updates it in place or creates a duplicate (not tested either
+way - the live tests so far only added brand-new names).
+
+## Confirmed: deletions don't propagate to handsets (2026-08-12, live)
+
+A direct, permanent consequence of "upload merges, does not replace"
+below - not a bug, just worth stating explicitly since it's easy to
+expect the opposite. Deleting a contact in `gigaset-directory`'s admin
+UI, then clicking "Synchroniser", does **not** remove that contact from
+any handset's local phonebook - confirmed live: a contact deleted from
+the app was still present on the handsets after a sync. A merge-only
+upload has no way to express "and also remove this" - `internal/vcard`
+only ever encodes the current contact list, and the base's own upload
+endpoint has no per-contact delete operation, only `tdt_function=3`
+("Effacer"), which (per the discovery-phase notes above) wipes a
+handset's **entire** local directory, not one entry - not a usable
+substitute. **To remove a contact from a handset, delete it directly on
+that handset itself** - this app's sync can only ever add or update, on
+any handset, for as long as it drives this particular upload endpoint.
+Worth calling out prominently in `README.md` so nobody expects a
+delete-then-sync round trip to work.
 
 ## Confirmed: upload merges, does not replace (2026-08-12, live test)
 
