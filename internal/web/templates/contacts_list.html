@@ -47,6 +47,9 @@
 {{if .SyncEnabled}}
 <dialog id="sync-modal">
   <h2>Synchronisation des combinés</h2>
+  <p class="sync-warning">Le répertoire local de chaque combiné sera
+  effacé puis remplacé par les contacts ci-dessus. Tout contact ajouté
+  directement sur un combiné (et absent de cette liste) sera supprimé.</p>
   <pre id="sync-log"></pre>
   <div class="form-actions">
     <button type="button" id="sync-close" class="btn">Fermer</button>

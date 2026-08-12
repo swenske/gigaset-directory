@@ -177,17 +177,30 @@ into the base station's own admin web interface
 from a captured real browser session - see
 [`docs/basesync-notes.md`](docs/basesync-notes.md)) and drives it the
 same way a browser would, to push the `internal/vcard`-encoded phonebook
-into each handset's local contact list. Both of `docs/basesync-notes.md`'s
-original open questions are now resolved by live testing on real
-hardware (2026-08-12): an upload **merges** into a handset's existing
-local phonebook rather than replacing it, and the `status.html`
-completion signal is `pollStatus` parsing that page's own embedded
-`var status = N;`, finalizing on any of the real terminal codes it
-documents - see the `transferStatus*` constants in `client.go` and the
-status-code table in `docs/basesync-notes.md`. Read that doc before
-touching `UploadPhonebook` regardless; it also records lower-stakes
-residual unknowns (large contact lists, re-uploading a name that
-already exists locally) worth knowing about.
+into each handset's local contact list. The `status.html` completion
+signal is fully resolved by live testing (2026-08-12): `pollStatus`
+parses that page's own embedded `var status = N;`, finalizing on any of
+the real terminal codes it documents - see the `transferStatus*`
+constants in `client.go` and the status-code table in
+`docs/basesync-notes.md`.
+
+**`UploadPhonebook` merges; `DeletePhonebook` wipes; `ReplacePhonebook`
+does both, in that order, and is what the shipped "Synchroniser" button
+actually calls.** `UploadPhonebook` alone (confirmed live) merges into a
+handset's existing local phonebook rather than replacing it - safe, but
+it means a contact deleted in this app never disappears from a handset,
+since a merge-only upload has no way to express removal.
+`internal/web/sync.go`'s `SyncHandler` deliberately trades that safety
+away: it calls `ReplacePhonebook`, so every sync wipes a handset's
+entire local phonebook first. This is a real, household-level decision
+(see `docs/basesync-notes.md`'s "Design change" section and
+`README.md`'s "Syncing contacts"), not a default to casually restore -
+if a future change reintroduces plain `UploadPhonebook` as the sync
+path, the deletion-doesn't-propagate limitation comes back with it.
+`DeletePhonebook`'s own request/response shape is **not yet
+live-verified** against the real base (unlike everything else in this
+package) - see `docs/basesync-notes.md`'s open questions before trusting
+it blindly on a change to `client.go`.
 
 **Session auth is cookie-based, not IP-based** - a real correction made
 2026-08-12 after live testing contradicted the original HAR-only

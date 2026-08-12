@@ -54,12 +54,12 @@ type fakeBase struct {
 	pin              string
 	handsetsFixture  []byte
 	loginCalls       int
-	uploads          []fakeUpload
+	transfers        []fakeTransfer
 	statusPollBodies []string // served in order, last one repeats
 	statusCalls      int
 }
 
-type fakeUpload struct {
+type fakeTransfer struct {
 	function     string
 	handsetPort  string
 	fileContents string
@@ -116,7 +116,7 @@ func newFakeBase(t *testing.T, pin string) (*httptest.Server, *fakeBase) {
 			t.Fatalf("fake base: read tdt_file: %v", err)
 		}
 		content, _ := io.ReadAll(file)
-		fb.uploads = append(fb.uploads, fakeUpload{
+		fb.transfers = append(fb.transfers, fakeTransfer{
 			function:     r.FormValue("tdt_function"),
 			handsetPort:  r.FormValue("tdt_handset_port"),
 			fileContents: string(content),
@@ -266,10 +266,10 @@ func TestUploadPhonebookSendsExpectedFields(t *testing.T) {
 		t.Fatalf("UploadPhonebook: %v", err)
 	}
 
-	if len(fb.uploads) != 1 {
-		t.Fatalf("uploads = %+v, want exactly 1", fb.uploads)
+	if len(fb.transfers) != 1 {
+		t.Fatalf("uploads = %+v, want exactly 1", fb.transfers)
 	}
-	got := fb.uploads[0]
+	got := fb.transfers[0]
 	if got.function != "2" {
 		t.Errorf("tdt_function = %q, want 2", got.function)
 	}
@@ -298,6 +298,70 @@ func TestUploadPhonebookReturnsTransferFailedOnFailureStatus(t *testing.T) {
 	}
 	if transferErr.Code != 21 {
 		t.Errorf("Code = %d, want 21", transferErr.Code)
+	}
+}
+
+func TestDeletePhonebookSendsExpectedFields(t *testing.T) {
+	srv, fb := newFakeBase(t, "0000")
+	// status 16 = "Directory deleted." - the real success code for a
+	// delete, distinct from 18 (upload's "N of M transferred").
+	fb.statusPollBodies = []string{"var status = 16;"}
+	c := newFastTestClient(srv.URL, "0000")
+
+	if err := c.DeletePhonebook(context.Background(), 2); err != nil {
+		t.Fatalf("DeletePhonebook: %v", err)
+	}
+
+	if len(fb.transfers) != 1 {
+		t.Fatalf("transfers = %+v, want exactly 1", fb.transfers)
+	}
+	got := fb.transfers[0]
+	if got.function != "3" {
+		t.Errorf("tdt_function = %q, want 3", got.function)
+	}
+	if got.handsetPort != "2" {
+		t.Errorf("tdt_handset_port = %q, want 2", got.handsetPort)
+	}
+	if got.fileContents != "" {
+		t.Errorf("tdt_file contents = %q, want empty (no file for a delete)", got.fileContents)
+	}
+}
+
+func TestReplacePhonebookDeletesThenUploads(t *testing.T) {
+	srv, fb := newFakeBase(t, "0000")
+	fb.statusPollBodies = []string{"var status = 16;"} // shared by both calls below
+	c := newFastTestClient(srv.URL, "0000")
+
+	vcf := []byte("BEGIN:VCARD\r\nVERSION:2.1\r\nN:;Test\r\nEND:VCARD\r\n\r\n")
+	if err := c.ReplacePhonebook(context.Background(), 0, vcf); err != nil {
+		t.Fatalf("ReplacePhonebook: %v", err)
+	}
+
+	if len(fb.transfers) != 2 {
+		t.Fatalf("transfers = %+v, want exactly 2 (delete then upload)", fb.transfers)
+	}
+	if fb.transfers[0].function != "3" {
+		t.Errorf("first transfer function = %q, want 3 (delete first)", fb.transfers[0].function)
+	}
+	if fb.transfers[1].function != "2" {
+		t.Errorf("second transfer function = %q, want 2 (upload second)", fb.transfers[1].function)
+	}
+	if fb.transfers[1].fileContents != string(vcf) {
+		t.Errorf("uploaded contents = %q, want %q", fb.transfers[1].fileContents, string(vcf))
+	}
+}
+
+func TestReplacePhonebookSkipsUploadWhenDeleteFails(t *testing.T) {
+	srv, fb := newFakeBase(t, "0000")
+	fb.statusPollBodies = []string{"var status = 21;"} // "File not found!" - a failure code
+	c := newFastTestClient(srv.URL, "0000")
+
+	err := c.ReplacePhonebook(context.Background(), 0, []byte("x"))
+	if err == nil {
+		t.Fatal("ReplacePhonebook err = nil, want the delete's failure to propagate")
+	}
+	if len(fb.transfers) != 1 {
+		t.Errorf("transfers = %+v, want exactly 1 (upload must not run after a failed delete)", fb.transfers)
 	}
 }
 

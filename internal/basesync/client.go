@@ -246,17 +246,62 @@ func parseHandsets(html []byte) ([]Handset, error) {
 	return handsets, nil
 }
 
+// tdtFunction values, matching the base's own hidden tdt_function form
+// field (see settings_phonebook_transfer.html's start_tdt_* JS
+// functions): 1 = download/"Enregistrer" (not implemented here, no use
+// case), 2 = upload/"Transfert", 3 = delete/"Effacer".
+const (
+	tdtFunctionUpload = "2"
+	tdtFunctionDelete = "3"
+)
+
 // UploadPhonebook uploads vcf to the handset at port, mirroring the base
-// station's own "Transfert" (import to handset) action: a multipart
-// POST, then a bounded wait polling status.html, then a GET to
-// stoptdt.html to finalize. Blocks until finished or ctx is done.
+// station's own "Transfert" (import to handset) action. Blocks until
+// finished or ctx is done.
 //
-// Known, real, unconfirmed risk (see docs/basesync-notes.md): whether
-// this replaces or merges with the handset's existing local phonebook.
+// Confirmed real behavior (see docs/basesync-notes.md): this **merges**
+// into the handset's existing local phonebook - it does not replace it,
+// and in particular cannot remove a contact that no longer exists on
+// this end. Use DeletePhonebook first (see ReplacePhonebook) if that's
+// what's needed.
 func (c *Client) UploadPhonebook(ctx context.Context, port int, vcf []byte) error {
+	return c.doTransfer(ctx, tdtFunctionUpload, port, vcf)
+}
+
+// DeletePhonebook wipes the handset at port's entire local phonebook,
+// mirroring the base station's own "Effacer" action - confirmed live
+// (see docs/basesync-notes.md) to remove every local contact on that
+// handset, not just ones this app manages. There is no per-contact
+// delete on the base's admin interface, only this all-or-nothing one.
+func (c *Client) DeletePhonebook(ctx context.Context, port int) error {
+	return c.doTransfer(ctx, tdtFunctionDelete, port, nil)
+}
+
+// ReplacePhonebook wipes the handset at port's local phonebook
+// (DeletePhonebook) and then uploads vcf (UploadPhonebook) - the two are
+// genuinely separate operations on the base's side (its own UI submits
+// the same form twice, once per button, each with its own
+// status.html/stoptdt.html cycle), so this just sequences them. If the
+// delete fails, the upload is not attempted - better to leave a handset
+// with its old (possibly stale) contacts than to merge new ones on top
+// of a delete that didn't actually happen.
+func (c *Client) ReplacePhonebook(ctx context.Context, port int, vcf []byte) error {
+	if err := c.DeletePhonebook(ctx, port); err != nil {
+		return fmt.Errorf("basesync: delete before replace: %w", err)
+	}
+	return c.UploadPhonebook(ctx, port, vcf)
+}
+
+// doTransfer POSTs one tdt_function action (upload or delete) for the
+// handset at port and waits for it to finish. vcf is nil for a delete -
+// the base's own form still submits an (empty) tdt_file part in that
+// case (its start_tdt_delete() sets tdt_file.value = ” rather than
+// omitting the field - a file input's value can't otherwise be cleared
+// from JS - so this mirrors that shape rather than dropping the field).
+func (c *Client) doTransfer(ctx context.Context, function string, port int, vcf []byte) error {
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
-	if err := w.WriteField("tdt_function", "2"); err != nil {
+	if err := w.WriteField("tdt_function", function); err != nil {
 		return fmt.Errorf("basesync: write tdt_function field: %w", err)
 	}
 	if err := w.WriteField("tdt_handset_port", strconv.Itoa(port)); err != nil {
@@ -275,18 +320,18 @@ func (c *Client) UploadPhonebook(ctx context.Context, port int, vcf []byte) erro
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/settings_phonebook_transfer.html", &body)
 	if err != nil {
-		return fmt.Errorf("basesync: build upload request: %w", err)
+		return fmt.Errorf("basesync: build transfer request: %w", err)
 	}
 	req.Header.Set("Content-Type", w.FormDataContentType())
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("basesync: upload request: %w", err)
+		return fmt.Errorf("basesync: transfer request: %w", err)
 	}
 	loc := resp.Header.Get("Location")
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusSeeOther || !strings.Contains(loc, "status.html") {
-		return fmt.Errorf("basesync: upload wasn't accepted (status %d, location %q)", resp.StatusCode, loc)
+		return fmt.Errorf("basesync: transfer wasn't accepted (status %d, location %q)", resp.StatusCode, loc)
 	}
 
 	// The real UI calls stoptdt.html after *any* terminal status, success
@@ -295,7 +340,7 @@ func (c *Client) UploadPhonebook(ctx context.Context, port int, vcf []byte) erro
 	// the next sync attempt to trip over.
 	pollErr := c.pollStatus(ctx)
 	if finalizeErr := c.finalize(ctx); finalizeErr != nil {
-		c.debugf("basesync: finalize after upload failed: %v", finalizeErr)
+		c.debugf("basesync: finalize after transfer failed: %v", finalizeErr)
 	}
 	return pollErr
 }

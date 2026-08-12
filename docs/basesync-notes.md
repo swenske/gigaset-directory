@@ -25,34 +25,48 @@ Two sources, two dates - both real, nothing guessed:
 
 ## Open questions
 
-None remaining that block normal use - see "Confirmed: upload merges,
-does not replace" below for the one that mattered most, and "Confirmed:
-deletions don't propagate" for a real, permanent limitation that follows
-directly from it. Residual, lower-stakes unknowns: whether the merge
-behavior holds for a much larger contact list than the household's
+**Not yet verified live: the `Effacer` (delete) request/response shape.**
+`Client.DeletePhonebook`/`ReplacePhonebook` (added after the "deletions
+don't propagate" finding below prompted a deliberate switch to
+wipe-then-upload - see "Design change" below) are built from reading the
+base's own JS (`start_tdt_delete()` in
+`settings_phonebook_transfer.html`) and unit-tested against a fake base,
+but **not yet exercised against the real device** - unlike every other
+piece of this package, which was live-tested before being trusted. Test
+on one handset first, the same way the original upload-merge behavior
+was staged (see "Confirmed: upload merges" below), before relying on
+"sync all 3" with the new wipe-first behavior. In particular: confirm
+`status == 16` ("Directory deleted.") really is what a real delete
+returns, and that the base doesn't require anything beyond
+`tdt_function=3` + `tdt_handset_port` (an empty `tdt_file` part is sent
+to mirror the real form, but its necessity/shape isn't confirmed either).
+
+Residual, lower-stakes unknowns: whether the merge behavior (still used
+internally by `UploadPhonebook`, the second half of `ReplacePhonebook`)
+holds for a much larger contact list than the household's
 ~12-and-growing (untested at scale), and whether re-uploading a contact
 that already exists locally on the handset (same name, different
 number) updates it in place or creates a duplicate (not tested either
 way - the live tests so far only added brand-new names).
 
-## Confirmed: deletions don't propagate to handsets (2026-08-12, live)
+## Design change: sync now wipes before uploading (2026-08-12)
 
-A direct, permanent consequence of "upload merges, does not replace"
-below - not a bug, just worth stating explicitly since it's easy to
-expect the opposite. Deleting a contact in `gigaset-directory`'s admin
-UI, then clicking "Synchroniser", does **not** remove that contact from
-any handset's local phonebook - confirmed live: a contact deleted from
-the app was still present on the handsets after a sync. A merge-only
-upload has no way to express "and also remove this" - `internal/vcard`
-only ever encodes the current contact list, and the base's own upload
-endpoint has no per-contact delete operation, only `tdt_function=3`
-("Effacer"), which (per the discovery-phase notes above) wipes a
-handset's **entire** local directory, not one entry - not a usable
-substitute. **To remove a contact from a handset, delete it directly on
-that handset itself** - this app's sync can only ever add or update, on
-any handset, for as long as it drives this particular upload endpoint.
-Worth calling out prominently in `README.md` so nobody expects a
-delete-then-sync round trip to work.
+The "Synchroniser" button originally only uploaded (merged) - see
+"Confirmed: upload merges, does not replace" below. That made it safe by
+construction, but meant deleting a contact in the app and syncing never
+removed it from a handset (confirmed live: a contact deleted from the
+app was still present after a sync - a merge-only upload has no way to
+express "and also remove this"). The household explicitly chose to
+accept the opposite trade-off instead: `internal/web/sync.go`'s
+`SyncHandler` now calls `Client.ReplacePhonebook` (delete, then upload)
+per handset, so a sync **wipes a handset's entire local phonebook and
+replaces it with exactly this app's contact list** - deletions now
+propagate, but so does the loss of anything ever added directly on a
+handset and never entered into this app. `UploadPhonebook` (merge-only)
+is kept as a lower-level method - `internal/basesync` itself is
+unopinionated about which mode to use; the destructive choice lives in
+`internal/web/sync.go`, not the client package. See `README.md`'s
+"Syncing contacts" section for the user-facing warning.
 
 ## Confirmed: upload merges, does not replace (2026-08-12, live test)
 
@@ -70,7 +84,11 @@ tested on one handset only, with a one-contact file; "sync all 3" and
 larger real contact lists are the next things to exercise (see
 `CLAUDE.md`/plan for the staged verification this doc's testing is part
 of), but the mechanism-level question - replace vs. merge - is now
-answered with real evidence, not a guess.
+answered with real evidence, not a guess. `UploadPhonebook` itself is
+unchanged and still merges - it's now just the second step of
+`ReplacePhonebook`, called after an explicit `DeletePhonebook`; see
+"Design change" above for why the shipped "Synchroniser" button no
+longer uses `UploadPhonebook` on its own.
 
 ## Confirmed on real hardware (2026-08-12, HAR capture)
 
@@ -98,13 +116,18 @@ at `internal/basesync/testdata/settings_phonebook_transfer.html`)
 rather than hardcoding these three, so a re-paired or added handset is
 picked up automatically.
 
-**Upload** - `POST /settings_phonebook_transfer.html`,
+**Upload/delete** - `POST /settings_phonebook_transfer.html`,
 `multipart/form-data`, three fields: `tdt_function` (`2`=upload/
-"Transfert" - what `internal/basesync` uses; `1`=download/"Enregistrer",
-`3`=delete/"Effacer" - not implemented here), `tdt_handset_port` (from
-discovery above), `tdt_file` (the `.vcf` bytes - the same
-`internal/vcard.Encode` output the manual export uses). Response:
-`303 See Other` → `Location: /status.html`.
+"Transfert", used by `Client.UploadPhonebook`; `3`=delete/"Effacer", used
+by `Client.DeletePhonebook` - see "Design change" above; `1`=download/
+"Enregistrer" is the only one still not implemented, no use case),
+`tdt_handset_port` (from discovery above), `tdt_file` (the `.vcf` bytes
+for an upload - the same `internal/vcard.Encode` output the manual
+export uses; empty for a delete, mirroring the real form's
+`start_tdt_delete()`, which sets `tdt_file.value = ''` rather than
+omitting the field - see the open question above, this delete shape
+isn't live-verified yet). Response: `303 See Other` →
+`Location: /status.html`.
 
 ## Confirmed on real hardware (2026-08-12, live testing) - corrections to the HAR-only findings above
 

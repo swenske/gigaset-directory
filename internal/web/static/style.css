@@ -287,6 +287,15 @@ dialog#sync-modal h2 {
   font-size: 1.1rem;
 }
 
+.sync-warning {
+  background: var(--danger-wash);
+  color: var(--danger);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.75rem;
+  font-size: 0.85rem;
+  margin: 0 0 1rem;
+}
+
 #sync-log {
   background: var(--page-plane);
   border: 1px solid var(--gridline);

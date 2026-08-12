@@ -85,24 +85,28 @@ Set `PHONEBOOK_GIGASET_BASE_URL` and `PHONEBOOK_GIGASET_BASE_PIN` (see
 the config table above) and a **"Synchroniser"** button appears in the
 admin UI. Clicking it opens a modal showing live progress while this app
 logs into the base station's own admin interface, discovers every
-registered handset, and uploads the current contact list to each one in
-turn.
+registered handset, and for each one: **wipes its entire local
+phonebook, then uploads the current contact list.**
+
+**This is destructive - read this before your first use.** A contact
+added directly on a handset (not through this app) is erased on every
+sync, with no way to get it back. This is a deliberate trade-off, not a
+bug: the base's upload-only action *merges* rather than replaces (see
+[`docs/basesync-notes.md`](docs/basesync-notes.md)), which is safe but
+means a contact deleted in this app never disappears from a handset -
+merging can only add or update, never remove. Wiping first is the only
+way to make deletions actually propagate. If you'd rather never risk a
+handset-only contact, don't use this button - use the manual export
+below on just the handsets you mean to update, or keep every contact you
+care about entered in this app instead of directly on a handset.
 
 This drives an undocumented, reverse-engineered part of the base
 station's admin interface (not the phone-facing protocol the rest of
 this app implements) - see [`docs/basesync-notes.md`](docs/basesync-notes.md)
-for exactly what's confirmed. The one real risk this used to carry -
-whether an upload *replaces* or *merges with* a handset's existing local
-contacts - is now confirmed by a real on-hardware test: **it merges**.
-Contacts entered directly on a handset are left alone.
-
-**Because it merges, deleting a contact in this app and syncing does
-not remove it from any handset** - confirmed live, not a guess. A
-merge-only upload has no way to say "and remove this one"; to remove a
-contact from a handset, delete it directly on that handset. Also note:
-only one client can be logged into the base's admin interface at a
-time, so a sync can fail if someone else has the base's own web UI open
-at that moment; just retry.
+for exactly what's confirmed on real hardware. Also note: only one
+client can be logged into the base's admin interface at a time, so a
+sync can fail if someone else has the base's own web UI open at that
+moment; just retry.
 
 ### Manually, via the base station's own page
 
@@ -113,11 +117,14 @@ at that moment; just retry.
 3. Upload the downloaded file there, selecting the target handset.
 4. Repeat per handset (once for each handset registered on the base).
 
-Useful if you'd rather not give this app your base station's PIN, or
-want to sync just one handset without the rest. Same underlying `.vcf`
-format and merge behavior either way - see
-[`docs/vcard-notes.md`](docs/vcard-notes.md) for exactly how the format
-was confirmed against real hardware.
+Useful if you'd rather not give this app your base station's PIN, want
+to sync just one handset without the rest, or specifically want the
+safer **merge** behavior (add/update only, never wipe) instead of what
+the "Synchroniser" button does - the base's own page merges when you use
+its "Transfert" button directly, only wiping if you separately use its
+"Effacer" button yourself. Same underlying `.vcf` format either way -
+see [`docs/vcard-notes.md`](docs/vcard-notes.md) for exactly how the
+format was confirmed against real hardware.
 
 ## What it deliberately doesn't do
 
@@ -128,10 +135,9 @@ second phone number of the same type on one contact **in the
 online-directory feed specifically** (the vCard export has no such
 limit - see [`docs/vcard-notes.md`](docs/vcard-notes.md) vs.
 [`docs/protocol-notes.md`](docs/protocol-notes.md)), only tested against
-one Gigaset model/firmware. Handset sync is one-directional and
-additive only: it can push new/updated contacts to a handset, but
-**cannot remove one it deleted from the app** - see "Syncing contacts"
-above.
+one Gigaset model/firmware. The "Synchroniser" button doesn't preserve
+anything handset-local - it's a full wipe-and-replace on every run, not
+a merge; see "Syncing contacts" above before enabling it.
 
 ## Layout
 

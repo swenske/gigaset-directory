@@ -22,14 +22,14 @@ import (
 var errStub = errors.New("stub failure")
 
 // fakeSync is a web.BaseSyncClient test double - never touches a real
-// base station. uploadDelay lets tests prove the handler streams
+// base station. replaceDelay lets tests prove the handler streams
 // progress incrementally rather than buffering until everything's done.
 type fakeSync struct {
 	handsets     []web.Handset
-	uploadDelay  time.Duration
+	replaceDelay time.Duration
 	loginErr     error
 	handsetsErr  error
-	failHandsets map[int]bool // port -> force UploadPhonebook to fail
+	failHandsets map[int]bool // port -> force ReplacePhonebook to fail
 }
 
 func (f *fakeSync) Login(ctx context.Context) error { return f.loginErr }
@@ -38,10 +38,10 @@ func (f *fakeSync) Handsets(ctx context.Context) ([]web.Handset, error) {
 	return f.handsets, f.handsetsErr
 }
 
-func (f *fakeSync) UploadPhonebook(ctx context.Context, port int, vcf []byte) error {
-	if f.uploadDelay > 0 {
+func (f *fakeSync) ReplacePhonebook(ctx context.Context, port int, vcf []byte) error {
+	if f.replaceDelay > 0 {
 		select {
-		case <-time.After(f.uploadDelay):
+		case <-time.After(f.replaceDelay):
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -163,8 +163,8 @@ func TestSyncButtonVisibilityMatchesConfiguration(t *testing.T) {
 
 func TestSyncStreamsProgressIncrementally(t *testing.T) {
 	fs := &fakeSync{
-		handsets:    []web.Handset{{Name: "Salon", Port: 0}, {Name: "Delphine", Port: 1}},
-		uploadDelay: 300 * time.Millisecond,
+		handsets:     []web.Handset{{Name: "Salon", Port: 0}, {Name: "Delphine", Port: 1}},
+		replaceDelay: 300 * time.Millisecond,
 	}
 	srv, client := newSyncTestServer(t, fs)
 	if resp := login(t, srv, client, testPassword); resp != nil {
@@ -191,7 +191,7 @@ func TestSyncStreamsProgressIncrementally(t *testing.T) {
 		t.Fatalf("scan response: %v", err)
 	}
 
-	// Two uploads at 300ms each = >=600ms total. If the handler streamed
+	// Two replaces at 300ms each = >=600ms total. If the handler streamed
 	// as it went (not buffered until the end), the very first line
 	// ("Connexion...") must have arrived long before that.
 	if firstLineAt >= 500*time.Millisecond {
@@ -199,7 +199,7 @@ func TestSyncStreamsProgressIncrementally(t *testing.T) {
 	}
 
 	joined := strings.Join(lines, "\n")
-	for _, want := range []string{"Connexion à la base", "Salon : transfert en cours", "Salon : terminé", "Delphine : transfert en cours", "Delphine : terminé", "Terminé"} {
+	for _, want := range []string{"Connexion à la base", "Salon : suppression", "Salon : terminé", "Delphine : suppression", "Delphine : terminé", "Terminé"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("output missing %q; full output:\n%s", want, joined)
 		}

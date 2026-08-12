@@ -17,7 +17,7 @@ import (
 type BaseSyncClient interface {
 	Login(ctx context.Context) error
 	Handsets(ctx context.Context) ([]Handset, error)
-	UploadPhonebook(ctx context.Context, port int, vcf []byte) error
+	ReplacePhonebook(ctx context.Context, port int, vcf []byte) error
 }
 
 // Handset mirrors basesync.Handset - redeclared here rather than
@@ -29,11 +29,15 @@ type Handset struct {
 }
 
 // SyncHandler serves POST /admin/sync-handsets (wrapped in
-// auth.RequireAuth by routes.go): pushes every contact to each
-// registered handset's local phonebook via the base station's own admin
-// interface (internal/basesync) - see docs/basesync-notes.md, including
-// its data-loss-risk warning about replace-vs-merge behavior that isn't
-// yet confirmed.
+// auth.RequireAuth by routes.go): wipes and replaces each registered
+// handset's local phonebook with the current contact list, via the base
+// station's own admin interface (internal/basesync) - see
+// docs/basesync-notes.md. This is deliberately destructive: any contact
+// added directly on a handset and not present in this app is erased on
+// every sync, in exchange for a deleted-in-the-app contact actually
+// disappearing from the handset too (a plain upload only merges and can
+// never remove anything - see docs/basesync-notes.md's "upload merges"
+// section for why that was the original, safer default).
 //
 // The whole login->discover->upload-per-handset sequence runs
 // synchronously inside this request, writing one plain-text progress
@@ -97,9 +101,9 @@ func (h *SyncHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	vcf := vcard.Encode(contacts)
 
 	for _, hs := range handsets {
-		logf("%s : transfert en cours...", hs.Name)
-		if err := h.Sync.UploadPhonebook(ctx, hs.Port, vcf); err != nil {
-			h.Log.Error("basesync upload failed", "handset", hs.Name, "port", hs.Port, "error", err)
+		logf("%s : suppression du répertoire puis transfert en cours...", hs.Name)
+		if err := h.Sync.ReplacePhonebook(ctx, hs.Port, vcf); err != nil {
+			h.Log.Error("basesync replace failed", "handset", hs.Name, "port", hs.Port, "error", err)
 			logf("%s : échec (%v)", hs.Name, err)
 			continue
 		}
