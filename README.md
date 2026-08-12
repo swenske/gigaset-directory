@@ -36,6 +36,7 @@ directory endpoint is at `/directory`.
 | `PHONEBOOK_DB_PATH` | no | `/data/phonebook.db` | SQLite database path. |
 | `PHONEBOOK_DIRECTORY_PATH` | no | `/directory` | Path the phone-facing endpoint is mounted at. |
 | `PHONEBOOK_DIRECTORY_BASIC_AUTH_USER` / `_PASSWORD` | no, but paired | - | Optional HTTP Basic Auth for the phone-facing endpoint. **Off by default, and it should stay off if you own a Gigaset C530 IP: tested against a real one and confirmed broken** - the base has no username/password fields for its "additional provider" directory and never sends an `Authorization` header, so enabling this just makes every real request fail. See [`docs/protocol-notes.md`](docs/protocol-notes.md). Might work on other Gigaset models (untested); setting only one of the two vars fails the app at startup either way. |
+| `PHONEBOOK_GIGASET_BASE_URL` / `_PIN` | no, but paired | - | Enables the admin UI's **"Synchroniser"** button (see below), which pushes contacts to each handset's local phonebook via the base station's own admin interface. `_URL` is e.g. `http://10.1.0.252`, `_PIN` is the base's 4-digit admin PIN. Unset (the default): the button is hidden entirely, no dead UI. See [`docs/basesync-notes.md`](docs/basesync-notes.md) for what's confirmed on real hardware (this is a reverse-engineered, unofficial feature). Setting only one of the two vars fails the app at startup. |
 
 ## Deploying with Docker
 
@@ -71,12 +72,56 @@ server itself is answering correctly, try rebooting the base station -
 it (or the handsets) appear to cache a negative result for a number that
 previously got a bad response, even across this server's own restarts.
 
+## Syncing contacts to a handset's local phonebook (optional)
+
+The live online-directory search above works, but some handsets require
+filling in extra fields (e.g. a city) just to search by name - if that's
+annoying, you can instead push contacts directly into each handset's
+**local** phonebook, either automatically or by hand.
+
+### Automatically, with the "Synchroniser" button
+
+Set `PHONEBOOK_GIGASET_BASE_URL` and `PHONEBOOK_GIGASET_BASE_PIN` (see
+the config table above) and a **"Synchroniser"** button appears in the
+admin UI. Clicking it opens a modal showing live progress while this app
+logs into the base station's own admin interface, discovers every
+registered handset, and uploads the current contact list to each one in
+turn.
+
+This drives an undocumented, reverse-engineered part of the base
+station's admin interface (not the phone-facing protocol the rest of
+this app implements) - see [`docs/basesync-notes.md`](docs/basesync-notes.md)
+for exactly what's confirmed. The one real risk this used to carry -
+whether an upload *replaces* or *merges with* a handset's existing local
+contacts - is now confirmed by a real on-hardware test: **it merges**.
+Contacts entered directly on a handset are left alone. Also note: only
+one client can be logged into the base's admin interface at a time, so a
+sync can fail if someone else has the base's own web UI open at that
+moment; just retry.
+
+### Manually, via the base station's own page
+
+1. In the admin UI, click **"Export .vcf for handsets"** to download
+   `contacts.vcf`.
+2. On the base station's own admin web page (not this app), go to
+   `http://<base-ip>/settings_phonebook_transfer.html`.
+3. Upload the downloaded file there, selecting the target handset.
+4. Repeat per handset (once for each handset registered on the base).
+
+Useful if you'd rather not give this app your base station's PIN, or
+want to sync just one handset without the rest. Same underlying `.vcf`
+format and merge behavior either way - see
+[`docs/vcard-notes.md`](docs/vcard-notes.md) for exactly how the format
+was confirmed against real hardware.
+
 ## What it deliberately doesn't do
 
 No multi-admin/RBAC, no CDN dependency, no frontend build step, no TLS
-in the app itself, no address/city fields (the protocol supports them;
-this app's contact model doesn't yet), no support for a second phone
-number of the same type on one contact (see
+in the app itself, no address/city fields (the online-directory protocol
+supports them; this app's contact model doesn't yet), no support for a
+second phone number of the same type on one contact **in the
+online-directory feed specifically** (the vCard export has no such
+limit - see [`docs/vcard-notes.md`](docs/vcard-notes.md) vs.
 [`docs/protocol-notes.md`](docs/protocol-notes.md)), only tested against
 one Gigaset model/firmware.
 
@@ -91,6 +136,10 @@ one Gigaset model/firmware.
 - `internal/directory` - the phone-facing protocol handler: query
   dispatch (reverse lookup / search / browse), XML encoding, optional
   Basic Auth.
+- `internal/vcard` - encodes contacts as a vCard 2.1 file for a
+  handset's local phonebook (see "Syncing contacts..." above).
+- `internal/basesync` - drives the base station's own admin interface to
+  automatically push a phonebook to each handset (`docs/basesync-notes.md`).
 - `internal/ratelimit` - the per-IP rate limiter shared by the admin
   login endpoint and (available for, if ever needed) the directory
   endpoint.

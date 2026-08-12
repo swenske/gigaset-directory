@@ -153,6 +153,79 @@ by-country-code substitution, not a suffix relationship); see the
 function's own doc comment before "fixing" this without a real
 E.164-normalization library.
 
+### `internal/vcard` is a from-scratch encoder, not a reuse of `xml.go`
+
+Two different consumers, two different wire formats, two independently
+reverse-engineered protocols with different confirmed constraints - see
+`docs/vcard-notes.md` vs `docs/protocol-notes.md`. `internal/vcard`
+deliberately diverges from `internal/directory/xml.go`'s
+`contactToEntry` in two ways that must **not** be "fixed" into
+consistency with each other: it encodes every number on a contact
+(`xml.go` keeps only the first per type - a real, separate limitation of
+the XML protocol, not something `internal/vcard` inherited by mistake),
+and it never emits a charset/encoding parameter even for non-ASCII text
+(confirmed correct for this device in `docs/vcard-notes.md` - vCard 2.1
+spec would technically want quoted-printable here, but that's not what
+the real hardware does).
+
+### `internal/basesync` talks to the base, in the opposite direction from `internal/directory`
+
+`internal/directory` *serves* requests the base station sends this app.
+`internal/basesync` is the mirror image: it's an HTTP *client* that logs
+into the base station's own admin web interface
+(`settings_phonebook_transfer.html`, undocumented, reverse-engineered
+from a captured real browser session - see
+[`docs/basesync-notes.md`](docs/basesync-notes.md)) and drives it the
+same way a browser would, to push the `internal/vcard`-encoded phonebook
+into each handset's local contact list. Both of `docs/basesync-notes.md`'s
+original open questions are now resolved by live testing on real
+hardware (2026-08-12): an upload **merges** into a handset's existing
+local phonebook rather than replacing it, and the `status.html`
+completion signal is `pollStatus` parsing that page's own embedded
+`var status = N;`, finalizing on any of the real terminal codes it
+documents - see the `transferStatus*` constants in `client.go` and the
+status-code table in `docs/basesync-notes.md`. Read that doc before
+touching `UploadPhonebook` regardless; it also records lower-stakes
+residual unknowns (large contact lists, re-uploading a name that
+already exists locally) worth knowing about.
+
+**Session auth is cookie-based, not IP-based** - a real correction made
+2026-08-12 after live testing contradicted the original HAR-only
+finding. `Client.Login` POSTs `password` **and** `language` (both
+required - omitting `language` looks harmless, `var error = 0;`, but
+never actually authenticates) and the base replies with `Set-Cookie:
+key=<token>`, carried automatically by the `*http.Client`'s
+`cookiejar.Jar` (`New`) for every later request on that `Client`. See
+`docs/basesync-notes.md`'s "Auth" section for the full story, including
+why the HAR alone was misleading (no request in that one captured
+session ever needed a second login).
+
+**Single global admin session - never parallelize per-handset
+uploads.** The base station allows exactly one authenticated admin
+client at a time regardless of the mechanism above: a login attempt
+while a session (anyone's - the same client's un-logged-out previous
+session included) is still active gets `var error = 2;` back instead of
+a fresh cookie. `internal/basesync.Client` reuses one `*http.Client`
+(cookie jar included) for an entire `Login` → `Handsets` →
+`UploadPhonebook`-per-handset run and performs the uploads **strictly
+sequentially**. If a future change makes this concurrent (e.g. a
+goroutine per handset to "speed up" a sync), every upload after the
+first will fail with the base's session-busy error - this isn't a race
+to fix, it's a hard constraint of the real device. For the same reason,
+a sync can legitimately fail if a household member has the base's own
+admin page open in a browser at the same moment; that's an expected,
+retryable failure, not a bug.
+
+`internal/web/sync.go` is the only caller: it drives
+`web.BaseSyncClient` (a narrow interface, not `*basesync.Client`
+directly - see the package-boundary rule above) synchronously inside
+the `POST /admin/sync-handsets` request handler, flushing one log line
+per step so the admin UI's modal can show live progress without
+WebSockets or SSE. `web.Deps.Sync` is a real nil interface (not a
+nil-but-typed pointer) when `PHONEBOOK_GIGASET_BASE_URL`/`_PIN` aren't
+set, and that nil-ness alone is what hides the "Synchroniser" button
+and route - don't add a second on/off flag.
+
 ## Layout
 
 - `internal/store` - SQLite schema/queries: contact CRUD, name search,
@@ -164,6 +237,11 @@ E.164-normalization library.
 - `internal/directory` - the phone-facing protocol handler: query
   dispatch, XML encoding (`xml.go`), optional Basic Auth
   (`basicauth.go`).
+- `internal/vcard` - encodes contacts as a vCard 2.1 file
+  (`docs/vcard-notes.md`) for a handset's local phonebook.
+- `internal/basesync` - a client for the base station's own admin
+  interface (`docs/basesync-notes.md`), used to push the vCard phonebook
+  into each handset's local contacts automatically.
 - `internal/ratelimit` - the per-IP token-bucket rate limiter, shared by
   `internal/auth`'s login endpoint (and available to
   `internal/directory` if it ever needs one).

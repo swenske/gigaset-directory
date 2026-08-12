@@ -42,6 +42,7 @@ func newTestServer(t *testing.T) (*httptest.Server, *http.Client) {
 		Contacts: st,
 		Forms:    st,
 		Deletes:  st,
+		Exports:  st,
 		Healthz:  func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) },
 	})
 

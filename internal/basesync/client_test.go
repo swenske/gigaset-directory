@@ -1,0 +1,290 @@
+package basesync
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseHandsetsFromRealFixture(t *testing.T) {
+	html, err := os.ReadFile("testdata/settings_phonebook_transfer.html")
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	handsets, err := parseHandsets(html)
+	if err != nil {
+		t.Fatalf("parseHandsets: %v", err)
+	}
+	want := []Handset{
+		{Name: "Salon", Port: 0},
+		{Name: "Delphine", Port: 1},
+		{Name: "Sébastien", Port: 2},
+	}
+	if len(handsets) != len(want) {
+		t.Fatalf("handsets = %+v, want %+v", handsets, want)
+	}
+	for i, w := range want {
+		if handsets[i] != w {
+			t.Errorf("handsets[%d] = %+v, want %+v", i, handsets[i], w)
+		}
+	}
+}
+
+func TestParseHandsetsEmpty(t *testing.T) {
+	handsets, err := parseHandsets([]byte("<html>no handsets here</html>"))
+	if err != nil {
+		t.Fatalf("parseHandsets: %v", err)
+	}
+	if len(handsets) != 0 {
+		t.Errorf("handsets = %+v, want empty", handsets)
+	}
+}
+
+// fakeBase stands in for the real Gigaset base station's admin
+// interface, mimicking the real response shapes captured in the HAR
+// this package was built from (see docs/basesync-notes.md).
+type fakeBase struct {
+	pin              string
+	handsetsFixture  []byte
+	loginCalls       int
+	uploads          []fakeUpload
+	statusPollBodies []string // served in order, last one repeats
+	statusCalls      int
+}
+
+type fakeUpload struct {
+	function     string
+	handsetPort  string
+	fileContents string
+}
+
+func newFakeBase(t *testing.T, pin string) (*httptest.Server, *fakeBase) {
+	t.Helper()
+	fixture, err := os.ReadFile("testdata/settings_phonebook_transfer.html")
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	// Real shape confirmed live on 2026-08-12: status.html embeds
+	// "var status = N;" - 0 while running, 18 ("N of M directory entries
+	// transferred") on success. See transferStatus* consts in client.go.
+	fb := &fakeBase{pin: pin, handsetsFixture: fixture, statusPollBodies: []string{"var status = 0;", "var status = 18;"}}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /login.html", func(w http.ResponseWriter, r *http.Request) {
+		fb.loginCalls++
+		if err := r.ParseForm(); err != nil {
+			t.Fatalf("fake base: parse login form: %v", err)
+		}
+		// The real form always submits "language" alongside "password" -
+		// live testing on 2026-08-12 showed the base silently refuses to
+		// authenticate without it, so a fake base that ignores its
+		// absence would let that regression slip past this test suite.
+		if r.FormValue("language") == "" {
+			t.Fatalf("fake base: login request missing the language field the real form always sends")
+		}
+		if r.FormValue("password") != fb.pin {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, "<script>var error = 1;</script>")
+			return
+		}
+		// Real success shape: a session cookie plus a 303 to home.html,
+		// not a "var error = 0;" marker (see Client.Login's doc comment).
+		http.SetCookie(w, &http.Cookie{Name: "key", Value: "12345678", Path: "/"})
+		w.Header().Set("Location", "/home.html")
+		w.WriteHeader(http.StatusSeeOther)
+	})
+
+	mux.HandleFunc("/settings_phonebook_transfer.html", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write(fb.handsetsFixture)
+			return
+		}
+		// POST: the upload.
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatalf("fake base: parse multipart form: %v", err)
+		}
+		file, _, err := r.FormFile("tdt_file")
+		if err != nil {
+			t.Fatalf("fake base: read tdt_file: %v", err)
+		}
+		content, _ := io.ReadAll(file)
+		fb.uploads = append(fb.uploads, fakeUpload{
+			function:     r.FormValue("tdt_function"),
+			handsetPort:  r.FormValue("tdt_handset_port"),
+			fileContents: string(content),
+		})
+		w.Header().Set("Location", "/status.html")
+		w.WriteHeader(http.StatusSeeOther)
+	})
+
+	mux.HandleFunc("GET /status.html", func(w http.ResponseWriter, r *http.Request) {
+		body := fb.statusPollBodies[len(fb.statusPollBodies)-1]
+		if fb.statusCalls < len(fb.statusPollBodies) {
+			body = fb.statusPollBodies[fb.statusCalls]
+		}
+		fb.statusCalls++
+		_, _ = io.WriteString(w, body)
+	})
+
+	mux.HandleFunc("GET /stoptdt.html", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "/settings_phonebook_transfer.html")
+		w.WriteHeader(http.StatusFound)
+	})
+
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv, fb
+}
+
+func newFastTestClient(baseURL, pin string) *Client {
+	c := New(baseURL, pin)
+	c.pollAttempts = 2
+	c.pollInterval = time.Millisecond
+	return c
+}
+
+func TestLoginSuccess(t *testing.T) {
+	srv, fb := newFakeBase(t, "0000")
+	c := newFastTestClient(srv.URL, "0000")
+	if err := c.Login(context.Background()); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if fb.loginCalls != 1 {
+		t.Errorf("loginCalls = %d, want 1", fb.loginCalls)
+	}
+}
+
+func TestLoginWrongPIN(t *testing.T) {
+	srv, _ := newFakeBase(t, "0000")
+	c := newFastTestClient(srv.URL, "9999")
+	err := c.Login(context.Background())
+	if err != ErrWrongPIN {
+		t.Errorf("Login err = %v, want ErrWrongPIN", err)
+	}
+}
+
+func TestLoginSessionBusy(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /login.html", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, "<script>var error = 2;</script>")
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	c := newFastTestClient(srv.URL, "0000")
+	err := c.Login(context.Background())
+	if err != ErrSessionBusy {
+		t.Errorf("Login err = %v, want ErrSessionBusy", err)
+	}
+}
+
+func TestLoginCarriesSessionCookieToLaterRequests(t *testing.T) {
+	srv, _ := newFakeBase(t, "0000")
+	c := newFastTestClient(srv.URL, "0000")
+	if err := c.Login(context.Background()); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	// The real base authenticates via the cookie Login received, not by
+	// source IP/connection - a Handsets call on the same Client must
+	// carry it automatically via the shared http.Client's cookie jar.
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatalf("url.Parse: %v", err)
+	}
+	cookies := c.http.Jar.Cookies(u)
+	if len(cookies) == 0 {
+		t.Fatal("no cookie captured in the client's jar after Login")
+	}
+	found := false
+	for _, ck := range cookies {
+		if ck.Name == "key" && ck.Value == "12345678" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("jar cookies = %+v, want the fake base's \"key=12345678\" session cookie", cookies)
+	}
+}
+
+func TestHandsetsViaHTTP(t *testing.T) {
+	srv, _ := newFakeBase(t, "0000")
+	c := newFastTestClient(srv.URL, "0000")
+	handsets, err := c.Handsets(context.Background())
+	if err != nil {
+		t.Fatalf("Handsets: %v", err)
+	}
+	if len(handsets) != 3 || handsets[0].Name != "Salon" {
+		t.Errorf("handsets = %+v, want the 3 real fixture handsets", handsets)
+	}
+}
+
+func TestUploadPhonebookSendsExpectedFields(t *testing.T) {
+	srv, fb := newFakeBase(t, "0000")
+	c := newFastTestClient(srv.URL, "0000")
+
+	vcf := []byte("BEGIN:VCARD\r\nVERSION:2.1\r\nN:;Test\r\nEND:VCARD\r\n\r\n")
+	if err := c.UploadPhonebook(context.Background(), 1, vcf); err != nil {
+		t.Fatalf("UploadPhonebook: %v", err)
+	}
+
+	if len(fb.uploads) != 1 {
+		t.Fatalf("uploads = %+v, want exactly 1", fb.uploads)
+	}
+	got := fb.uploads[0]
+	if got.function != "2" {
+		t.Errorf("tdt_function = %q, want 2", got.function)
+	}
+	if got.handsetPort != "1" {
+		t.Errorf("tdt_handset_port = %q, want 1", got.handsetPort)
+	}
+	if got.fileContents != string(vcf) {
+		t.Errorf("uploaded file contents = %q, want %q", got.fileContents, string(vcf))
+	}
+	if fb.statusCalls < 1 {
+		t.Errorf("status.html was never polled")
+	}
+}
+
+func TestUploadPhonebookReturnsTransferFailedOnFailureStatus(t *testing.T) {
+	srv, fb := newFakeBase(t, "0000")
+	// status 21 = "File not found!" per status.html's own real JS -
+	// a recognized failure code, not a timeout.
+	fb.statusPollBodies = []string{"var status = 21;"}
+	c := newFastTestClient(srv.URL, "0000")
+
+	err := c.UploadPhonebook(context.Background(), 0, []byte("x"))
+	var transferErr *ErrTransferFailed
+	if !errors.As(err, &transferErr) {
+		t.Fatalf("UploadPhonebook err = %v, want *ErrTransferFailed", err)
+	}
+	if transferErr.Code != 21 {
+		t.Errorf("Code = %d, want 21", transferErr.Code)
+	}
+}
+
+func TestUploadPhonebookRejectsNonRedirectResponse(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/settings_phonebook_transfer.html", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	c := newFastTestClient(srv.URL, "0000")
+	err := c.UploadPhonebook(context.Background(), 0, []byte("x"))
+	if err == nil {
+		t.Fatal("UploadPhonebook err = nil, want an error for a non-303 response")
+	}
+	if !strings.Contains(err.Error(), "wasn't accepted") {
+		t.Errorf("err = %v, want a message about the upload not being accepted", err)
+	}
+}

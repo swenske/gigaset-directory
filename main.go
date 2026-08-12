@@ -16,10 +16,32 @@ import (
 	"time"
 
 	"github.com/swenske/gigaset-directory/internal/auth"
+	"github.com/swenske/gigaset-directory/internal/basesync"
 	"github.com/swenske/gigaset-directory/internal/directory"
 	"github.com/swenske/gigaset-directory/internal/store"
 	"github.com/swenske/gigaset-directory/internal/web"
 )
+
+// basesyncAdapter satisfies web.BaseSyncClient: everything but Handsets
+// is promoted as-is from the embedded *basesync.Client, since Login and
+// UploadPhonebook's signatures already match. Handsets needs a small
+// conversion because internal/web deliberately redeclares its own
+// Handset type rather than importing internal/basesync's concrete type
+// (see sync.go's doc comment) - Go interfaces require an exact method
+// signature match, so this one method can't just be promoted too.
+type basesyncAdapter struct{ *basesync.Client }
+
+func (a basesyncAdapter) Handsets(ctx context.Context) ([]web.Handset, error) {
+	hs, err := a.Client.Handsets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]web.Handset, len(hs))
+	for i, h := range hs {
+		out[i] = web.Handset{Name: h.Name, Port: h.Port}
+	}
+	return out, nil
+}
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -49,6 +71,23 @@ func run(log *slog.Logger) error {
 		return errors.New("PHONEBOOK_DIRECTORY_BASIC_AUTH_USER and PHONEBOOK_DIRECTORY_BASIC_AUTH_PASSWORD must be set together, or not at all")
 	}
 
+	gigasetBaseURL := os.Getenv("PHONEBOOK_GIGASET_BASE_URL")
+	gigasetBasePIN := os.Getenv("PHONEBOOK_GIGASET_BASE_PIN")
+	if (gigasetBaseURL == "") != (gigasetBasePIN == "") {
+		return errors.New("PHONEBOOK_GIGASET_BASE_URL and PHONEBOOK_GIGASET_BASE_PIN must be set together, or not at all")
+	}
+	// Left nil (a real nil interface, not a nil-but-typed *basesync.Client)
+	// when unconfigured - web.Deps.Sync's nil-ness is exactly what
+	// disables the "Synchroniser" button/route, and assigning a
+	// nil-valued concrete pointer here instead would defeat that check
+	// (an interface holding a nil pointer is not itself a nil interface).
+	var syncClient web.BaseSyncClient
+	if gigasetBaseURL != "" {
+		bc := basesync.New(gigasetBaseURL, gigasetBasePIN)
+		bc.Log = log
+		syncClient = basesyncAdapter{bc}
+	}
+
 	st, err := store.Open(dbPath)
 	if err != nil {
 		return fmt.Errorf("open store: %w", err)
@@ -67,6 +106,8 @@ func run(log *slog.Logger) error {
 		Contacts: st,
 		Forms:    st,
 		Deletes:  st,
+		Exports:  st,
+		Sync:     syncClient,
 		Healthz:  healthzHandler(st),
 	})
 

@@ -266,3 +266,36 @@ legend {
   gap: 0.75rem;
   margin-top: 1.5rem;
 }
+
+/* ---- sync modal ---- */
+
+dialog#sync-modal {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  padding: 1.5rem;
+  width: min(500px, 90vw);
+}
+
+dialog#sync-modal::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+
+dialog#sync-modal h2 {
+  margin-top: 0;
+  font-size: 1.1rem;
+}
+
+#sync-log {
+  background: var(--page-plane);
+  border: 1px solid var(--gridline);
+  border-radius: var(--radius);
+  padding: 0.75rem;
+  min-height: 8rem;
+  max-height: 16rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+}

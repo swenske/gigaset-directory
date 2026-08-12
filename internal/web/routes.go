@@ -13,6 +13,8 @@ type Deps struct {
 	Contacts ContactSource
 	Forms    ContactFormSource
 	Deletes  ContactDeleteSource
+	Exports  ContactExportSource
+	Sync     BaseSyncClient // nil if base-sync isn't configured (see main.go)
 	Healthz  http.HandlerFunc
 }
 
@@ -43,7 +45,9 @@ func NewMux(d Deps) http.Handler {
 	mux.HandleFunc("POST /admin/login", d.Auth.Login)
 	mux.HandleFunc("POST /admin/logout", d.Auth.Logout)
 
-	mux.Handle("GET /admin", d.Auth.RequireAuth(&ContactsListHandler{Store: d.Contacts, Log: d.Log}))
+	mux.Handle("GET /admin", d.Auth.RequireAuth(&ContactsListHandler{
+		Store: d.Contacts, Log: d.Log, SyncEnabled: d.Sync != nil,
+	}))
 
 	form := d.Auth.RequireAuth(&ContactFormHandler{Store: d.Forms, Log: d.Log})
 	mux.Handle("GET /admin/contacts/new", form)
@@ -54,6 +58,12 @@ func NewMux(d Deps) http.Handler {
 	del := d.Auth.RequireAuth(&ContactDeleteHandler{Store: d.Deletes, Log: d.Log})
 	mux.Handle("GET /admin/contacts/{id}/delete", del)
 	mux.Handle("POST /admin/contacts/{id}/delete", del)
+
+	mux.Handle("GET /admin/contacts/export.vcf",
+		d.Auth.RequireAuth(&ContactExportHandler{Store: d.Exports, Log: d.Log}))
+
+	mux.Handle("POST /admin/sync-handsets",
+		d.Auth.RequireAuth(&SyncHandler{Store: d.Exports, Sync: d.Sync, Log: d.Log}))
 
 	return withMiddleware(mux, d.Log)
 }
@@ -84,4 +94,15 @@ type statusRecorder struct {
 func (rec *statusRecorder) WriteHeader(status int) {
 	rec.status = status
 	rec.ResponseWriter.WriteHeader(status)
+}
+
+// Flush lets SyncHandler's streamed, incrementally-flushed response pass
+// through this wrapper - without it, a type assertion for http.Flusher
+// on the ResponseWriter SyncHandler receives (always a *statusRecorder,
+// since withMiddleware wraps every request) would silently fail and the
+// sync modal's progress would only ever arrive as one final chunk.
+func (rec *statusRecorder) Flush() {
+	if f, ok := rec.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }

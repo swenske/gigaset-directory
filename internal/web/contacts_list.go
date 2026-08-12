@@ -18,13 +18,19 @@ type ContactSource interface {
 type contactsListView struct {
 	Contacts []store.Contact
 	Query    string
+	// SyncEnabled shows/hides the "Synchroniser" button: true only when
+	// main.go was given both PHONEBOOK_GIGASET_BASE_URL and
+	// PHONEBOOK_GIGASET_BASE_PIN. No dead button that always errors when
+	// the feature isn't configured.
+	SyncEnabled bool
 }
 
 // ContactsListHandler serves GET /admin (wrapped in auth.RequireAuth by
 // routes.go) - the contact list, optionally filtered by ?q=.
 type ContactsListHandler struct {
-	Store ContactSource
-	Log   *slog.Logger
+	Store       ContactSource
+	Log         *slog.Logger
+	SyncEnabled bool
 }
 
 func (h *ContactsListHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -45,5 +51,5 @@ func (h *ContactsListHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	render(w, "contacts_list", contactsListView{Contacts: contacts, Query: query})
+	render(w, "contacts_list", contactsListView{Contacts: contacts, Query: query, SyncEnabled: h.SyncEnabled})
 }
