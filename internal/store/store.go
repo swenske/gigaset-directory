@@ -21,6 +21,11 @@ var schemaSQL string
 // about WAL + concurrent readers/writers.
 type Store struct {
 	db *sql.DB
+
+	// CountryCode (digits only, e.g. "31") enables national/international
+	// number matching in FindByNumber. Empty disables it. Set once after
+	// Open, before serving requests.
+	CountryCode string
 }
 
 // Open creates (if needed) and migrates the database at path.

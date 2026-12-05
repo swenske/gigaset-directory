@@ -49,6 +49,27 @@ func digitsOnly(s string) string {
 	return b.String()
 }
 
+// canonicalDigits turns a digits-only number into its international form
+// (country code + subscriber number, no prefix) so that national and
+// international spellings of the same number compare equal:
+//
+//	"0031612345678" -> "31612345678"  (international "00" prefix dropped)
+//	"0612345678"    -> "31612345678"  (national trunk "0" -> countryCode)
+//	"31612345678"   -> unchanged      (already international; "+" was
+//	                                   already stripped by digitsOnly)
+//
+// With an empty countryCode only the "00" rule applies, so a national
+// number is left alone - the upstream behavior.
+func canonicalDigits(d, countryCode string) string {
+	switch {
+	case strings.HasPrefix(d, "00"):
+		return d[2:]
+	case countryCode != "" && strings.HasPrefix(d, "0"):
+		return countryCode + d[1:]
+	}
+	return d
+}
+
 func (s *Store) ListContacts() ([]Contact, error) {
 	return s.queryContacts("SELECT id, first_name, last_name FROM contacts ORDER BY last_name, first_name")
 }
@@ -157,20 +178,19 @@ func (s *Store) GetContact(id int64) (Contact, error) {
 // matches an incoming "0614360316" without the admin needing to enter
 // numbers in any particular form.
 //
-// Known limitation: this does NOT resolve a French national/
-// international pair like "0614360316" vs "+33614360316" - that's a
-// leading-0-replaced-by-country-code *substitution*, not a suffix
-// relationship, and would need real E.164 normalization (e.g.
-// nyaruka/phonenumbers) to handle generally across countries. Out of
-// scope for a small self-hosted tool for now; store numbers in
-// whichever form your phone system actually presents them in `hm=`
-// (check docs/protocol-notes.md) if this bites you.
+// National/international pairs like "0612345678" vs "+31612345678" are
+// a leading-0-replaced-by-country-code *substitution*, not a suffix
+// relationship. When s.CountryCode is set (PHONEBOOK_COUNTRY_CODE), both
+// sides are first rewritten by canonicalDigits, which resolves exactly
+// that case for one home country - not full E.164 parsing (e.g. Italian
+// numbers that keep their leading 0 internationally aren't handled), but
+// enough for a household phonebook. Unset, such pairs don't match.
 //
 // Fetches all numbers rather than an indexed exact match because the
 // comparison isn't a fixed-length equality; fine at this app's scale
 // (a household phonebook, not a call center).
 func (s *Store) FindByNumber(number string) (Contact, bool, error) {
-	needle := digitsOnly(number)
+	needle := canonicalDigits(digitsOnly(number), s.CountryCode)
 	if needle == "" {
 		return Contact{}, false, nil
 	}
@@ -192,6 +212,7 @@ func (s *Store) FindByNumber(number string) (Contact, bool, error) {
 		if digits == "" {
 			continue
 		}
+		digits = canonicalDigits(digits, s.CountryCode)
 		if strings.HasSuffix(needle, digits) || strings.HasSuffix(digits, needle) {
 			matchID, found = contactID, true
 			break

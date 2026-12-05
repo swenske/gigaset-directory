@@ -37,6 +37,34 @@ func TestParseHandsetsFromRealFixture(t *testing.T) {
 	}
 }
 
+// The Gigaset N300A IP (web UI "COMFORT 5xxA IP", N510 IP PRO-family
+// firmware, Dutch UI, 4x Comfort 550HX) serves the same handsets[] JS and
+// tdt_* form as the C530 IP - only the alert texts are translated.
+func TestParseHandsetsFromN300AFixture(t *testing.T) {
+	html, err := os.ReadFile("testdata/settings_phonebook_transfer_n300a.html")
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	handsets, err := parseHandsets(html)
+	if err != nil {
+		t.Fatalf("parseHandsets: %v", err)
+	}
+	want := []Handset{
+		{Name: "INT 1", Port: 0},
+		{Name: "INT 2", Port: 1},
+		{Name: "INT 3", Port: 2},
+		{Name: "INT 4", Port: 3},
+	}
+	if len(handsets) != len(want) {
+		t.Fatalf("handsets = %+v, want %+v", handsets, want)
+	}
+	for i, w := range want {
+		if handsets[i] != w {
+			t.Errorf("handsets[%d] = %+v, want %+v", i, handsets[i], w)
+		}
+	}
+}
+
 func TestParseHandsetsEmpty(t *testing.T) {
 	handsets, err := parseHandsets([]byte("<html>no handsets here</html>"))
 	if err != nil {
@@ -57,6 +85,8 @@ type fakeBase struct {
 	transfers        []fakeTransfer
 	statusPollBodies []string // served in order, last one repeats
 	statusCalls      int
+	logoutCalls      int
+	logoutHadCookie  bool
 }
 
 type fakeTransfer struct {
@@ -139,9 +169,40 @@ func newFakeBase(t *testing.T, pin string) (*httptest.Server, *fakeBase) {
 		w.WriteHeader(http.StatusFound)
 	})
 
+	mux.HandleFunc("GET /logout.html", func(w http.ResponseWriter, r *http.Request) {
+		fb.logoutCalls++
+		if ck, err := r.Cookie("key"); err == nil && ck.Value == "12345678" {
+			fb.logoutHadCookie = true
+		}
+		w.Header().Set("Location", "/login.html")
+		w.WriteHeader(http.StatusFound)
+	})
+
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv, fb
+}
+
+func TestLogoutSendsSessionCookieAndClearsJar(t *testing.T) {
+	srv, fb := newFakeBase(t, "0000")
+	c := newFastTestClient(srv.URL, "0000")
+	if err := c.Login(context.Background()); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if err := c.Logout(context.Background()); err != nil {
+		t.Fatalf("Logout: %v", err)
+	}
+	if fb.logoutCalls != 1 || !fb.logoutHadCookie {
+		t.Errorf("logoutCalls = %d, hadCookie = %v; want 1 call carrying the session cookie", fb.logoutCalls, fb.logoutHadCookie)
+	}
+	u, _ := url.Parse(srv.URL)
+	if got := c.http.Jar.Cookies(u); len(got) != 0 {
+		t.Errorf("cookie jar still holds %v after Logout, want empty", got)
+	}
+	// A fresh login after logout must work again.
+	if err := c.Login(context.Background()); err != nil {
+		t.Fatalf("Login after Logout: %v", err)
+	}
 }
 
 func newFastTestClient(baseURL, pin string) *Client {

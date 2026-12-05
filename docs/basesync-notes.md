@@ -23,9 +23,30 @@ Two sources, two dates - both real, nothing guessed:
    response cycle - a HAR only shows what one particular session
    happened to need.
 
+## Confirmed on a second model: Gigaset N300A IP (2026-12-05, fork PiAir/gigaset-directory)
+
+A Gigaset **N300A IP** (web UI titled "COMFORT 5xxA IP", N510 IP PRO-
+family firmware, Dutch UI, four Comfort 550HX handsets named
+`INT 1`-`INT 4`, handset firmware 133.5) serves a
+`settings_phonebook_transfer.html` that is identical to the C530 IP's
+apart from two translated alert texts: same `handsets[]` JS literal,
+same `tdt_function`/`tdt_handset_port`/`tdt_file` form, same
+`start_tdt_*` functions. Its page is the second fixture,
+`internal/basesync/testdata/settings_phonebook_transfer_n300a.html`.
+
+Live result with the unmodified `ReplacePhonebook` path ("Sync
+handsets" button, all four handsets): every handset was wiped and then
+received the app's contact list. Because `ReplacePhonebook` skips the
+upload when the delete step fails, a successful upload also means the
+delete was accepted. **This answers the open question below for this
+model**: the delete shape (`tdt_function=3`, port, empty `tdt_file`)
+works on real hardware. Side note: the handset's built-in
+"Gigaset.net" entry survives the wipe - a system entry, not removed by
+the base's own "Verwijderen" (delete) action either.
+
 ## Open questions
 
-**Not yet verified live: the `Effacer` (delete) request/response shape.**
+**Not yet verified live on the C530 IP: the `Effacer` (delete) request/response shape** (confirmed on the N300A IP, see above).
 `Client.DeletePhonebook`/`ReplacePhonebook` (added after the "deletions
 don't propagate" finding below prompted a deliberate switch to
 wipe-then-upload - see "Design change" below) are built from reading the
@@ -51,7 +72,7 @@ way - the live tests so far only added brand-new names).
 
 ## Design change: sync now wipes before uploading (2026-08-12)
 
-The "Synchroniser" button originally only uploaded (merged) - see
+The "Sync handsets" button originally only uploaded (merged) - see
 "Confirmed: upload merges, does not replace" below. That made it safe by
 construction, but meant deleting a contact in the app and syncing never
 removed it from a handset (confirmed live: a contact deleted from the
@@ -87,7 +108,7 @@ of), but the mechanism-level question - replace vs. merge - is now
 answered with real evidence, not a guess. `UploadPhonebook` itself is
 unchanged and still merges - it's now just the second step of
 `ReplacePhonebook`, called after an explicit `DeletePhonebook`; see
-"Design change" above for why the shipped "Synchroniser" button no
+"Design change" above for why the shipped "Sync handsets" button no
 longer uses `UploadPhonebook` on its own.
 
 ## Confirmed on real hardware (2026-08-12, HAR capture)
@@ -163,16 +184,26 @@ side effect).
 
 **A logout endpoint exists**: `GET /logout.html`, confirmed live to
 invalidate the session cookie (a subsequent authenticated request
-correctly bounces to login afterward). `internal/basesync.Client`
-doesn't call it - a sync run just leaves its session cookie live in the
-jar for next time, relying on **the base's own ~10-minute client-side
-idle timeout** (seen in `home.html`'s JS: `setTimeout('...logout.html
-...', 600000)`) to eventually release it if the process sits idle.
+correctly bounces to login afterward). The base otherwise only frees a
+session through **its own ~10-minute idle timeout** (seen in
+`home.html`'s JS: `setTimeout('...logout.html...', 600000)`).
+
+Originally `internal/basesync.Client` never called it and left its
+session cookie live in the jar for the next sync. **Since 2026-12-05
+(fork PiAir/gigaset-directory) every sync logs out at the end**
+(`Client.Logout`, deferred in `internal/web/sync.go` right after a
+successful login, so it also runs after a failed handset or a closed
+browser tab), and the jar is emptied. Reason, observed live on a
+Gigaset N300A IP: rebuilding the container threw the cookie away while
+the base still held the session, so the first sync from the new
+container got `error = 2` (session busy) for up to 10 minutes. The same
+session also locked the household out of the base's own web UI after
+every sync.
 
 **Repeat login with an already-valid cookie succeeds, but via a
 different status code** (confirmed live in production, 2026-08-12, on
 the real deployed instance at `lgstraefik01`, whose `basesync.Client` is
-a single long-lived instance shared across every "Synchroniser" click -
+a single long-lived instance shared across every "Sync handsets" click -
 exactly the "two sync runs close together" case flagged as unverified
 in an earlier version of this doc). A second `POST /login.html` from a
 client whose jar still holds a valid cookie from an earlier login on the
@@ -263,7 +294,7 @@ present - see "Confirmed: upload merges, does not replace" above.
 confirmed safe, ran the real production path end-to-end - a locally
 running `gigaset-directory` instance, one test contact added through the
 actual admin UI ("ZZ SyncAllTest", `TEL;HOME:0600000098`), then the
-real **"Synchroniser"** button's handler (`POST /admin/sync-handsets`)
+real **"Sync handsets"** button's handler (`POST /admin/sync-handsets`)
 against the real base, not the scratch client used for the single-
 handset test. Result: all three handsets (Salon, Delphine, Sébastien)
 reported `terminé` in sequence, matching the discovery order, no errors.

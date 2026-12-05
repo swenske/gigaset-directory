@@ -168,6 +168,47 @@ func TestFindByNumberFormatVariants(t *testing.T) {
 	}
 }
 
+func TestFindByNumberCountryCode(t *testing.T) {
+	s := openTestStore(t)
+	s.CountryCode = "31"
+	if _, err := s.CreateContact(Contact{
+		FirstName: "Jan",
+		LastName:  "Jansen",
+		Numbers: []Number{
+			{Type: "mobile", Value: "06-12345678"},
+			{Type: "home", Value: "+31 30 123 4567"},
+		},
+	}); err != nil {
+		t.Fatalf("CreateContact: %v", err)
+	}
+
+	tests := []struct {
+		name  string
+		query string
+		want  bool
+	}{
+		{"national stored, national query", "0612345678", true},
+		{"national stored, +31 query", "+31612345678", true},
+		{"national stored, 0031 query", "0031612345678", true},
+		{"national stored, bare 31 query", "31612345678", true},
+		{"international stored, national query", "0301234567", true},
+		{"international stored, 0031 query", "0031301234567", true},
+		{"other country, same subscriber digits", "+32612345678", false},
+		{"no match", "0699999999", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, found, err := s.FindByNumber(tt.query)
+			if err != nil {
+				t.Fatalf("FindByNumber(%q): %v", tt.query, err)
+			}
+			if found != tt.want {
+				t.Errorf("FindByNumber(%q) found = %v, want %v", tt.query, found, tt.want)
+			}
+		})
+	}
+}
+
 func TestSearchContactsSubstringCaseInsensitive(t *testing.T) {
 	s := openTestStore(t)
 	if _, err := s.CreateContact(Contact{FirstName: "Sebastien", LastName: "Wenske"}); err != nil {

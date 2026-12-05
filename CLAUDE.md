@@ -147,11 +147,13 @@ deadlock, not a hypothetical one. `rows.Close()` is called explicitly
 before any such nested call, not left to the deferred close.
 
 `store.FindByNumber` compares digits-only, either-is-a-suffix-of-the-other
-- it deliberately does **not** resolve a French national/international
-pair like `0614360316` vs `+33614360316` (that's a leading-0-replaced-
-by-country-code substitution, not a suffix relationship); see the
-function's own doc comment before "fixing" this without a real
-E.164-normalization library.
+- by default it does **not** resolve a national/international pair
+like `0614360316` vs `+33614360316` (that's a leading-0-replaced-
+by-country-code substitution, not a suffix relationship). Setting
+`PHONEBOOK_COUNTRY_CODE` (→ `Store.CountryCode`) makes both sides go
+through `canonicalDigits` first (`00`-prefix dropped, national `0` →
+country code), which handles that for one home country. It is not full
+E.164 parsing; see the function's doc comment before extending it.
 
 ### `internal/vcard` is a from-scratch encoder, not a reuse of `xml.go`
 
