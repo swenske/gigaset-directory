@@ -18,7 +18,7 @@ type ContactSource interface {
 type contactsListView struct {
 	Contacts []store.Contact
 	Query    string
-	// SyncEnabled shows/hides the "Synchroniser" button: true only when
+	// SyncEnabled shows/hides the "Sync handsets" button: true only when
 	// main.go was given both PHONEBOOK_GIGASET_BASE_URL and
 	// PHONEBOOK_GIGASET_BASE_PIN. No dead button that always errors when
 	// the feature isn't configured.

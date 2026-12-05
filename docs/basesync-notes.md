@@ -72,7 +72,7 @@ way - the live tests so far only added brand-new names).
 
 ## Design change: sync now wipes before uploading (2026-08-12)
 
-The "Synchroniser" button originally only uploaded (merged) - see
+The "Sync handsets" button originally only uploaded (merged) - see
 "Confirmed: upload merges, does not replace" below. That made it safe by
 construction, but meant deleting a contact in the app and syncing never
 removed it from a handset (confirmed live: a contact deleted from the
@@ -108,7 +108,7 @@ of), but the mechanism-level question - replace vs. merge - is now
 answered with real evidence, not a guess. `UploadPhonebook` itself is
 unchanged and still merges - it's now just the second step of
 `ReplacePhonebook`, called after an explicit `DeletePhonebook`; see
-"Design change" above for why the shipped "Synchroniser" button no
+"Design change" above for why the shipped "Sync handsets" button no
 longer uses `UploadPhonebook` on its own.
 
 ## Confirmed on real hardware (2026-08-12, HAR capture)
@@ -203,7 +203,7 @@ every sync.
 **Repeat login with an already-valid cookie succeeds, but via a
 different status code** (confirmed live in production, 2026-08-12, on
 the real deployed instance at `lgstraefik01`, whose `basesync.Client` is
-a single long-lived instance shared across every "Synchroniser" click -
+a single long-lived instance shared across every "Sync handsets" click -
 exactly the "two sync runs close together" case flagged as unverified
 in an earlier version of this doc). A second `POST /login.html` from a
 client whose jar still holds a valid cookie from an earlier login on the
@@ -294,7 +294,7 @@ present - see "Confirmed: upload merges, does not replace" above.
 confirmed safe, ran the real production path end-to-end - a locally
 running `gigaset-directory` instance, one test contact added through the
 actual admin UI ("ZZ SyncAllTest", `TEL;HOME:0600000098`), then the
-real **"Synchroniser"** button's handler (`POST /admin/sync-handsets`)
+real **"Sync handsets"** button's handler (`POST /admin/sync-handsets`)
 against the real base, not the scratch client used for the single-
 handset test. Result: all three handsets (Salon, Delphine, Sébastien)
 reported `terminé` in sequence, matching the discovery order, no errors.

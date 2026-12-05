@@ -129,7 +129,7 @@ func TestSyncNotConfiguredMessage(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(body), "pas configurée") {
+	if !strings.Contains(string(body), "not configured") {
 		t.Errorf("body = %q, want a message saying sync isn't configured", body)
 	}
 }
@@ -206,7 +206,7 @@ func TestSyncStreamsProgressIncrementally(t *testing.T) {
 	}
 
 	joined := strings.Join(lines, "\n")
-	for _, want := range []string{"Connexion à la base", "Salon : suppression", "Salon : terminé", "Delphine : suppression", "Delphine : terminé", "Terminé"} {
+	for _, want := range []string{"Logging in to the base station", "Salon: wiping", "Salon: done", "Delphine: wiping", "Delphine: done", "Done."} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("output missing %q; full output:\n%s", want, joined)
 		}
@@ -231,10 +231,10 @@ func TestSyncReportsPerHandsetFailureAndContinues(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	text := string(body)
 
-	if !strings.Contains(text, "Salon : échec") {
+	if !strings.Contains(text, "Salon: failed") {
 		t.Errorf("output missing Salon failure line:\n%s", text)
 	}
-	if !strings.Contains(text, "Delphine : terminé") {
+	if !strings.Contains(text, "Delphine: done") {
 		t.Errorf("a failure on one handset should not stop the others from being attempted:\n%s", text)
 	}
 	if n := fs.logoutCalls.Load(); n != 1 {
@@ -263,7 +263,7 @@ func TestSyncLoginFailureStopsEarly(t *testing.T) {
 	if strings.Contains(text, "Salon") {
 		t.Errorf("handset-specific lines shouldn't appear when login itself failed:\n%s", text)
 	}
-	if !strings.Contains(text, "Échec de la connexion") {
+	if !strings.Contains(text, "Login failed") {
 		t.Errorf("output missing a login-failure message:\n%s", text)
 	}
 	if n := fs.logoutCalls.Load(); n != 0 {

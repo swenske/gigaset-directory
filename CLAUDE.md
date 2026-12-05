@@ -187,7 +187,7 @@ constants in `client.go` and the status-code table in
 `docs/basesync-notes.md`.
 
 **`UploadPhonebook` merges; `DeletePhonebook` wipes; `ReplacePhonebook`
-does both, in that order, and is what the shipped "Synchroniser" button
+does both, in that order, and is what the shipped "Sync handsets" button
 actually calls.** `UploadPhonebook` alone (confirmed live) merges into a
 handset's existing local phonebook rather than replacing it - safe, but
 it means a contact deleted in this app never disappears from a handset,
@@ -238,7 +238,7 @@ the `POST /admin/sync-handsets` request handler, flushing one log line
 per step so the admin UI's modal can show live progress without
 WebSockets or SSE. `web.Deps.Sync` is a real nil interface (not a
 nil-but-typed pointer) when `PHONEBOOK_GIGASET_BASE_URL`/`_PIN` aren't
-set, and that nil-ness alone is what hides the "Synchroniser" button
+set, and that nil-ness alone is what hides the "Sync handsets" button
 and route - don't add a second on/off flag.
 
 ## Layout

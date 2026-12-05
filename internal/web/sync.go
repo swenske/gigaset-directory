@@ -65,17 +65,17 @@ func (h *SyncHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if h.Sync == nil {
-		logf("La synchronisation avec la base n'est pas configurée.")
+		logf("Sync with the base station is not configured.")
 		return
 	}
 
 	ctx := r.Context()
 
-	logf("Connexion à la base...")
+	logf("Logging in to the base station...")
 	if err := h.Sync.Login(ctx); err != nil {
 		h.Log.Error("basesync login failed", "error", err)
-		logf("Échec de la connexion : %v", err)
-		logf("Si l'interface web de la base est ouverte dans un navigateur, déconnectez-vous ; sinon attendez environ 10 minutes que la base libère la session, puis réessayez.")
+		logf("Login failed: %v", err)
+		logf("If the base's own web UI is open in a browser, log out there; otherwise wait about 10 minutes for the base to release the session, then try again.")
 		return
 	}
 	// Always release the base's single admin session afterwards, also when
@@ -95,36 +95,36 @@ func (h *SyncHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	handsets, err := h.Sync.Handsets(ctx)
 	if err != nil {
 		h.Log.Error("basesync handset discovery failed", "error", err)
-		logf("Impossible de récupérer la liste des combinés : %v", err)
+		logf("Could not fetch the handset list: %v", err)
 		return
 	}
 	if len(handsets) == 0 {
-		logf("Aucun combiné trouvé sur la base.")
+		logf("No handsets found on the base station.")
 		return
 	}
 	names := make([]string, len(handsets))
 	for i, hs := range handsets {
 		names[i] = hs.Name
 	}
-	logf("%d combinés trouvés : %s", len(handsets), strings.Join(names, ", "))
+	logf("%d handsets found: %s", len(handsets), strings.Join(names, ", "))
 
 	contacts, err := h.Store.ListContacts()
 	if err != nil {
 		h.Log.Error("list contacts for sync failed", "error", err)
-		logf("Impossible de charger les contacts : %v", err)
+		logf("Could not load contacts: %v", err)
 		return
 	}
 	vcf := vcard.Encode(contacts)
 
 	for _, hs := range handsets {
-		logf("%s : suppression du répertoire puis transfert en cours...", hs.Name)
+		logf("%s: wiping phonebook, then uploading contacts...", hs.Name)
 		if err := h.Sync.ReplacePhonebook(ctx, hs.Port, vcf); err != nil {
 			h.Log.Error("basesync replace failed", "handset", hs.Name, "port", hs.Port, "error", err)
-			logf("%s : échec (%v)", hs.Name, err)
+			logf("%s: failed (%v)", hs.Name, err)
 			continue
 		}
-		logf("%s : terminé", hs.Name)
+		logf("%s: done", hs.Name)
 	}
 
-	logf("Terminé.")
+	logf("Done.")
 }
