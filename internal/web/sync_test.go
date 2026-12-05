@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,9 +31,15 @@ type fakeSync struct {
 	loginErr     error
 	handsetsErr  error
 	failHandsets map[int]bool // port -> force ReplacePhonebook to fail
+	logoutCalls  atomic.Int32 // written by the handler goroutine, read by the test
 }
 
 func (f *fakeSync) Login(ctx context.Context) error { return f.loginErr }
+
+func (f *fakeSync) Logout(ctx context.Context) error {
+	f.logoutCalls.Add(1)
+	return nil
+}
 
 func (f *fakeSync) Handsets(ctx context.Context) ([]web.Handset, error) {
 	return f.handsets, f.handsetsErr
@@ -230,6 +237,9 @@ func TestSyncReportsPerHandsetFailureAndContinues(t *testing.T) {
 	if !strings.Contains(text, "Delphine : terminé") {
 		t.Errorf("a failure on one handset should not stop the others from being attempted:\n%s", text)
 	}
+	if n := fs.logoutCalls.Load(); n != 1 {
+		t.Errorf("logoutCalls = %d, want 1: the base session must be released even after a handset failed", n)
+	}
 }
 
 func TestSyncLoginFailureStopsEarly(t *testing.T) {
@@ -255,5 +265,8 @@ func TestSyncLoginFailureStopsEarly(t *testing.T) {
 	}
 	if !strings.Contains(text, "Échec de la connexion") {
 		t.Errorf("output missing a login-failure message:\n%s", text)
+	}
+	if n := fs.logoutCalls.Load(); n != 0 {
+		t.Errorf("logoutCalls = %d, want 0: no session was created, and a logout could end someone else's", n)
 	}
 }

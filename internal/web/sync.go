@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/swenske/gigaset-directory/internal/vcard"
 )
@@ -16,6 +17,7 @@ import (
 // follows for *store.Store.
 type BaseSyncClient interface {
 	Login(ctx context.Context) error
+	Logout(ctx context.Context) error
 	Handsets(ctx context.Context) ([]Handset, error)
 	ReplacePhonebook(ctx context.Context, port int, vcf []byte) error
 }
@@ -73,8 +75,22 @@ func (h *SyncHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := h.Sync.Login(ctx); err != nil {
 		h.Log.Error("basesync login failed", "error", err)
 		logf("Échec de la connexion : %v", err)
+		logf("Si l'interface web de la base est ouverte dans un navigateur, déconnectez-vous ; sinon attendez environ 10 minutes que la base libère la session, puis réessayez.")
 		return
 	}
+	// Always release the base's single admin session afterwards, also when
+	// a later step fails or the browser disconnects mid-sync - otherwise
+	// the session blocks every other login (including the base's own web
+	// UI and this app after a restart) until the base's ~10-minute idle
+	// timeout. WithoutCancel: a closed browser tab cancels ctx, but the
+	// logout must still go out.
+	defer func() {
+		lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if err := h.Sync.Logout(lctx); err != nil {
+			h.Log.Warn("basesync logout failed", "error", err)
+		}
+	}()
 
 	handsets, err := h.Sync.Handsets(ctx)
 	if err != nil {
