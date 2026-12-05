@@ -147,11 +147,13 @@ deadlock, not a hypothetical one. `rows.Close()` is called explicitly
 before any such nested call, not left to the deferred close.
 
 `store.FindByNumber` compares digits-only, either-is-a-suffix-of-the-other
-- it deliberately does **not** resolve a French national/international
-pair like `0614360316` vs `+33614360316` (that's a leading-0-replaced-
-by-country-code substitution, not a suffix relationship); see the
-function's own doc comment before "fixing" this without a real
-E.164-normalization library.
+- by default it does **not** resolve a national/international pair
+like `0614360316` vs `+33614360316` (that's a leading-0-replaced-
+by-country-code substitution, not a suffix relationship). Setting
+`PHONEBOOK_COUNTRY_CODE` (→ `Store.CountryCode`) makes both sides go
+through `canonicalDigits` first (`00`-prefix dropped, national `0` →
+country code), which handles that for one home country. It is not full
+E.164 parsing; see the function's doc comment before extending it.
 
 ### `internal/vcard` is a from-scratch encoder, not a reuse of `xml.go`
 
@@ -185,7 +187,7 @@ constants in `client.go` and the status-code table in
 `docs/basesync-notes.md`.
 
 **`UploadPhonebook` merges; `DeletePhonebook` wipes; `ReplacePhonebook`
-does both, in that order, and is what the shipped "Synchroniser" button
+does both, in that order, and is what the shipped "Sync handsets" button
 actually calls.** `UploadPhonebook` alone (confirmed live) merges into a
 handset's existing local phonebook rather than replacing it - safe, but
 it means a contact deleted in this app never disappears from a handset,
@@ -236,7 +238,7 @@ the `POST /admin/sync-handsets` request handler, flushing one log line
 per step so the admin UI's modal can show live progress without
 WebSockets or SSE. `web.Deps.Sync` is a real nil interface (not a
 nil-but-typed pointer) when `PHONEBOOK_GIGASET_BASE_URL`/`_PIN` aren't
-set, and that nil-ness alone is what hides the "Synchroniser" button
+set, and that nil-ness alone is what hides the "Sync handsets" button
 and route - don't add a second on/off flag.
 
 ## Layout

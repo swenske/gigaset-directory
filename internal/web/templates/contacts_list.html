@@ -15,7 +15,7 @@
   </form>
   <a href="/admin/contacts/new" class="btn btn-primary">Add contact</a>
   <a href="/admin/contacts/export.vcf" class="btn btn-link">Export .vcf for handsets</a>
-  {{if .SyncEnabled}}<button type="button" id="sync-button" class="btn btn-link">Synchroniser</button>{{end}}
+  {{if .SyncEnabled}}<button type="button" id="sync-button" class="btn btn-link">Sync handsets</button>{{end}}
 </section>
 
 {{if not .Contacts}}
@@ -46,13 +46,13 @@
 
 {{if .SyncEnabled}}
 <dialog id="sync-modal">
-  <h2>Synchronisation des combinés</h2>
-  <p class="sync-warning">Le répertoire local de chaque combiné sera
-  effacé puis remplacé par les contacts ci-dessus. Tout contact ajouté
-  directement sur un combiné (et absent de cette liste) sera supprimé.</p>
+  <h2>Sync handsets</h2>
+  <p class="sync-warning">Each handset's local phonebook will be
+  wiped and replaced by the contacts above. Any contact added directly on
+  a handset (and not in this list) will be deleted.</p>
   <pre id="sync-log"></pre>
   <div class="form-actions">
-    <button type="button" id="sync-close" class="btn">Fermer</button>
+    <button type="button" id="sync-close" class="btn">Close</button>
   </div>
 </dialog>
 <script src="/static/sync_modal.js"></script>

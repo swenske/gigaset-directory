@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -93,6 +94,7 @@ func run(log *slog.Logger) error {
 		return fmt.Errorf("open store: %w", err)
 	}
 	defer st.Close()
+	st.CountryCode = strings.TrimLeft(os.Getenv("PHONEBOOK_COUNTRY_CODE"), "+0")
 
 	sessions := auth.NewSessionStore()
 	authenticator, err := auth.NewAuthenticator(password, sessions)

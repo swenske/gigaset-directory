@@ -1,4 +1,4 @@
-// Drives the "Synchroniser" button: opens the native <dialog> modal,
+// Drives the "Sync handsets" button: opens the native <dialog> modal,
 // then streams /admin/sync-handsets' response body incrementally
 // (fetch + ReadableStream, no framework, no WebSocket/SSE) appending
 // each flushed chunk to the modal's log as it arrives - a real,
@@ -26,7 +26,7 @@ document.getElementById("sync-button").addEventListener("click", function () {
       return pump();
     })
     .catch(function (err) {
-      log.textContent += "\nErreur : " + err;
+      log.textContent += "\nError: " + err;
     });
 });
 

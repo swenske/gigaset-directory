@@ -447,6 +447,31 @@ func (c *Client) pollStatus(ctx context.Context) error {
 	return fmt.Errorf("basesync: transfer status never reached a terminal state after %d polls", c.pollAttempts)
 }
 
+// Logout releases the base's single admin session (GET /logout.html,
+// confirmed live on 2026-08-12 to invalidate the session cookie) and
+// clears this Client's cookie jar so the next Login starts fresh.
+//
+// Without this, a session outlives the sync that created it until the
+// base's ~10-minute idle timeout. That is harmless while the same Client
+// logs in again (302 path in Login), but a container restart or rebuild
+// throws the cookie away while the base still holds the session, and
+// every login from the new process then gets ErrSessionBusy - observed
+// on a Gigaset N300A IP right after redeploying (2026-12-05).
+func (c *Client) Logout(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/logout.html", nil)
+	if err != nil {
+		return fmt.Errorf("basesync: build logout request: %w", err)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("basesync: logout request: %w", err)
+	}
+	resp.Body.Close()
+	jar, _ := cookiejar.New(nil) // nil Options is always valid; err is always nil
+	c.http.Jar = jar
+	return nil
+}
+
 func (c *Client) finalize(ctx context.Context) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/stoptdt.html", nil)
 	if err != nil {
